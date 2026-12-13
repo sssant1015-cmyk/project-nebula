@@ -215,6 +215,7 @@ class PoolEngine:
                                      for ref in pool.get("coin_refs", [])})
         summary["networks"] = (self.database.replace_coin_networks(networks)
                                if networks else 0)
+        summary["coins_added"] = self.database.import_directory_coins()
         if progress is not None:
             progress({"phase": "complete", "source": "pools",
                       "summary": summary})

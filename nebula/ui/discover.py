@@ -208,7 +208,7 @@ class DiscoverSection(QWidget):
         # every row in a large catalogue.
         header = self.table_view.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.Stretch)
-        for column, width in enumerate([0, 80, 120, 115, 165, 100, 95]):
+        for column, width in enumerate([0, 100, 120, 115, 165, 110, 100]):
             if column and width:
                 self.table_view.setColumnWidth(column, width)
 

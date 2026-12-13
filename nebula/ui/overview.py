@@ -6,8 +6,8 @@ import logging
 from typing import Dict, Optional
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QFrame, QGridLayout, QLabel, QPushButton,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QFrame, QGridLayout, QGroupBox, QHBoxLayout,
+                               QLabel, QVBoxLayout, QWidget)
 
 from ..database import NebulaDatabase
 from .theme import HudButton, add_shadow
@@ -37,6 +37,9 @@ class OverviewSection(QWidget):
             ("cpu", "Potentially CPU-mineable:", 0, 2, 1, 1),
             ("recent", "Recently Discovered (7 days):", 1, 0, 1, 3),
             ("scan", "Last Discovery Scan:", 2, 0, 1, 3),
+            ("details", "Coins with details:", 3, 0, 1, 1),
+            ("verified", "Verified coins:", 3, 1, 1, 1),
+            ("pools", "Pools in directory:", 3, 2, 1, 1),
         ]
         for key, label_text, row, column, row_span, column_span in cards:
             label = QLabel(label_text)
@@ -56,14 +59,32 @@ class OverviewSection(QWidget):
             layout.addWidget(card, row, column, row_span, column_span)
             self._values[key] = value
 
+        button_row = QHBoxLayout()
+        button_row.setSpacing(12)
         self.refresh_button = HudButton("Refresh statistics")
         self.refresh_button.clicked.connect(self.refresh)
-        layout.addWidget(self.refresh_button, 3, 0, 1, 3)
+        button_row.addWidget(self.refresh_button)
+        hint = QLabel("All data is stored on this computer.")
+        hint.setProperty("class", "hint")
+        button_row.addWidget(hint)
+        button_row.addStretch(1)
+        layout.addLayout(button_row, 4, 0, 1, 3)
+
+        howto = QGroupBox("How to use Nebula")
+        howto_layout = QVBoxLayout(howto)
+        howto_text = QLabel(
+            "1. Discover: search the coin catalogue.\n"
+            "2. Research: fetch details, pools and the CPU fit.\n"
+            "3. Mining: choose a pool and coin, then check the pool link "
+            "before you start.")
+        howto_text.setWordWrap(True)
+        howto_layout.addWidget(howto_text)
+        layout.addWidget(howto, 5, 0, 1, 3)
 
         layout.setColumnStretch(0, 1)
         layout.setColumnStretch(1, 1)
         layout.setColumnStretch(2, 1)
-        layout.setRowStretch(4, 1)
+        layout.setRowStretch(6, 1)
 
     def refresh(self) -> None:
         """Reload the statistics from the database."""
@@ -84,6 +105,12 @@ class OverviewSection(QWidget):
             self._values["recent"].setText(
                 str(self.database.count_recent_coins(7)))
 
+
+            self._values["details"].setText(
+                str(self.database.count_details()))
+            self._values["verified"].setText(
+                str(self.database.count_verified_coins()))
+            self._values["pools"].setText(str(self.database.count_pools()))
 
             last_scan = self.database.get_last_scan()
             if last_scan:

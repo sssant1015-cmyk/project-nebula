@@ -39,6 +39,11 @@ def main() -> None:
 
     try:
         database = NebulaDatabase(DATABASE_PATH)
+        curated = database.ensure_curated_coins()
+        directory = database.import_directory_coins()
+        if curated or directory:
+            logger.info("Added %s curated and %s directory coins",
+                        curated, directory)
     except Exception:
         logger.exception("Could not open the database")
         raise

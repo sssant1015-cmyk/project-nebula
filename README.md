@@ -15,7 +15,7 @@ its own official GitHub release, and only after you agree to it.
 | Verify | Compares algorithm and consensus across sources. Checks website, GitHub and explorer links. |
 | CPU fit | Compares your real CPU, threads and memory with each algorithm's memory need. |
 | Pools | Downloads a free pool directory (1,168 pools) and matches pools by ticker **and** coin name. |
-| Mining | Builds a miner command, shows it, and runs a miner you installed after you confirm. |
+| Mining | Builds a miner command, shows it, and runs a miner you installed after you confirm. You can add a coin by hand when the sources miss it. |
 | Wallets | Stores public wallet addresses and a reward ledger. |
 | Profit | Estimates coins per day, revenue, power cost and profit from numbers you enter. |
 | Schedule | Runs scans on a timer and keeps a scan history. |
@@ -72,7 +72,8 @@ theme asset.
 * CoinGecko `coins/list` and `coins/{id}`
 * CoinPaprika `coins` and `coins/{id}`
 * GitHub repository search
-* Mining Scan pool and coin exports (no key)
+* Mining Scan pool and coin exports (no key). The export also adds the
+  coins it lists to the catalogue, so a pool can show its coins.
 
 Optional keyed sources are built in but off: CryptoCompare, CoinMarketCap,
 CoinLib. Set `CRYPTOCOMPARE_API_KEY`, `CMC_API_KEY` or `COINLIB_API_KEY` to use
@@ -83,6 +84,9 @@ them.
 * The app never runs code from a coin repository. It can download a miner
   only from that project's official GitHub release, and it checks the SHA256
   checksum when one is published. You can also install a miner yourself.
+* Miner programs: XMRig (RandomX and CryptoNight), cpuminer-opt (SHA-256,
+  Scrypt and older algorithms) and SRBMiner-Multi (GhostRider, used by
+  Babacoin (BBC) and Raptoreum (RTM)).
 * Only public wallet addresses are stored. Never enter a seed phrase.
 * Starting a miner asks for confirmation and shows the exact command. Mining
   uses electricity and can cost money.

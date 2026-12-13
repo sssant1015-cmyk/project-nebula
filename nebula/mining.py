@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import os
+import shlex
 import socket
 import subprocess
 import threading
@@ -38,11 +39,17 @@ MINER_ALGORITHMS = {
         "neoscrypt": "neoscrypt",
         "lyra2z": "lyra2z",
     },
+    # SRBMiner-Multi mines GhostRider on the CPU. Babacoin (BBC) and
+    # Raptoreum (RTM) use this algorithm.
+    "srbminer": {
+        "ghostrider": "ghostrider",
+    },
 }
 
 MINER_LABELS = {
     "xmrig": "XMRig",
     "cpuminer-opt": "cpuminer-opt",
+    "srbminer": "SRBMiner-Multi",
 }
 
 
@@ -141,6 +148,10 @@ class MiningPlan:
     threads: int = 1
     miner: str = "xmrig"
     miner_path: str = ""
+    # Text the user adds to the generated command, such as "--tls".
+    extra_arguments: str = ""
+    # Full argument list the user pasted or edited. Empty means "use the plan".
+    custom_arguments: List[str] = field(default_factory=list)
 
     def algorithm_flag(self) -> str:
         """Return the algorithm spelling for the chosen miner."""
@@ -159,7 +170,8 @@ class MiningPlan:
             problems.append("Select a coin first.")
         if not self.algorithm:
             problems.append("The coin has no algorithm. Fetch details first.")
-        elif not self.algorithm_flag():
+        elif not self.algorithm_flag() and not self.custom_arguments:
+            # An edited command can use a program that this list does not know.
             problems.append(
                 f"{MINER_LABELS.get(self.miner, self.miner)} does not support "
                 f"{self.algorithm}.")
@@ -178,17 +190,48 @@ class MiningPlan:
             problems.append("Choose the miner program you installed.")
         elif not os.path.isfile(self.miner_path):
             problems.append("The miner file was not found at that path.")
+        try:
+            self.arguments()
+        except ValueError:
+            problems.append("The extra arguments have an unmatched quote.")
         return problems
 
     def pool_url(self) -> str:
         """Return the stratum pool address."""
         return f"{self.pool_host}:{self.pool_port}"
 
+    def arguments(self) -> List[str]:
+        """Return the arguments. The user's edits win over the plan."""
+        if self.custom_arguments:
+            args = list(self.custom_arguments)
+        else:
+            args = self._default_arguments()
+        if self.extra_arguments.strip():
+            args.extend(shlex.split(self.extra_arguments))
+        return args
+
+    def argument_text(self) -> str:
+        """Return the arguments as one line, with the full wallet."""
+        parts = [self._quote(part) for part in self.arguments()]
+        return " ".join(part for part in parts if part)
+
+    @staticmethod
+    def _quote(part: str) -> str:
+        """Quote one argument when it holds a space or a quote."""
+        if not part:
+            return ""
+        if any(char in part for char in ' "'):
+            return '"' + part.replace('"', '\\"') + '"'
+        return part
+
     def command(self) -> List[str]:
         """Return the command as an argument list. No shell is used."""
+        return [self.miner_path] + self.arguments()
+
+    def _default_arguments(self) -> List[str]:
+        """Return the arguments that the plan itself makes."""
         if self.miner == "xmrig":
             return [
-                self.miner_path,
                 "-o", self.pool_url(),
                 "-u", self.wallet,
                 "-p", self.worker or "nebula",
@@ -196,8 +239,15 @@ class MiningPlan:
                 "-t", str(int(self.threads)),
                 "--no-color",
             ]
+        if self.miner == "srbminer":
+            return [
+                "--algorithm", self.algorithm_flag(),
+                "--pool", self.pool_url(),
+                "--wallet", self.wallet,
+                "--password", self.worker or "nebula",
+                "--cpu-threads", str(int(self.threads)),
+            ]
         return [
-            self.miner_path,
             "-a", self.algorithm_flag(),
             "-o", f"stratum+tcp://{self.pool_url()}",
             "-u", self.wallet,
@@ -209,10 +259,12 @@ class MiningPlan:
         """Return the command for people to read. The wallet is shortened."""
         parts = []
         for part in self.command():
-            if self.wallet and part == self.wallet:
-                parts.append(short_wallet(self.wallet))
-            else:
-                parts.append(f'"{part}"' if " " in part else part)
+            text = part
+            if self.wallet:
+                text = text.replace(self.wallet, short_wallet(self.wallet))
+            text = self._quote(text)
+            if text:
+                parts.append(text)
         return " ".join(parts)
 
 

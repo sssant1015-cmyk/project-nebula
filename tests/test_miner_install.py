@@ -68,4 +68,7 @@ def test_best_exe_choice():
     assert MinerInstaller.best_exe(exes, "cpuminer-opt").endswith("avx2.exe")
     assert MinerInstaller.best_exe(
         ["C:/m/xmrig.exe"], "xmrig").endswith("xmrig.exe")
+    assert MinerInstaller.best_exe(
+        ["C:/m/SRBMiner-Multi.exe"], "srbminer").endswith(
+            "SRBMiner-Multi.exe")
     assert MinerInstaller.best_exe([], "xmrig") == ""

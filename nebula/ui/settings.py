@@ -8,7 +8,7 @@ from typing import Dict, Optional
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QGroupBox,
-                               QHBoxLayout, QLabel, QProgressBar, QPushButton,
+                               QHBoxLayout, QLabel, QProgressBar, QSizePolicy,
                                QTableView, QVBoxLayout, QWidget)
 
 from ..config import CLASSIFICATION_LABELS, SCAN_INTERVALS
@@ -36,8 +36,8 @@ class SettingsSection(QWidget):
     def _init_ui(self) -> None:
         """Initialize the UI layout."""
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(15)
+        layout.setContentsMargins(22, 18, 22, 18)
+        layout.setSpacing(14)
 
         # Discovery sources
         source_group = QGroupBox("Discovery Sources")
@@ -137,6 +137,12 @@ class SettingsSection(QWidget):
         db_layout.addWidget(self.path_label)
         layout.addWidget(db_group)
         layout.addStretch(1)
+
+        # Keep each panel at its natural height so the empty space stays at
+        # the bottom of the tab.
+        for group in (source_group, scan_group, freq_group, history_group,
+                      db_group):
+            group.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
 
     # ---------------------------------------------------------------- data
 

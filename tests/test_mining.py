@@ -96,6 +96,70 @@ def test_cpuminer_uses_stratum_prefix():
     assert "yescrypt" in command
 
 
+def test_srbminer_mines_ghostrider():
+    plan = _plan(miner="srbminer", algorithm="GhostRider", ticker="BBC",
+                 coin_name="BaboCoin", wallet="B" + "a" * 33)
+    command = plan.command()
+    assert "--algorithm" in command and "ghostrider" in command
+    assert "--pool" in command and "pool.example:3333" in command
+    assert "--cpu-threads" in command and "4" in command
+    assert plan.problems() == []
+
+
+def test_xmrig_cannot_mine_ghostrider():
+    plan = _plan(miner="xmrig", algorithm="GhostRider")
+    assert any("does not support" in problem for problem in plan.problems())
+
+
+def test_manual_coin_is_added_and_shown_in_the_plan(db):
+    coin_id = db.add_manual_coin("Babacoin", "bbc", "ghostrider",
+                                 "https://babacoin.network/")
+    assert coin_id > 0
+    coin = db.get_coin(coin_id)
+    assert coin["ticker"] == "BBC"
+    assert coin["algorithm"] == "GhostRider"
+    assert coin["source"] == "manual"
+    assert coin["classification"] == "potentially_cpu_mineable"
+    assert any(row["id"] == coin_id for row in db.get_mineable_coins(500))
+    # The same name and ticker again is refused.
+    assert db.add_manual_coin("Babacoin", "BBC", "ghostrider") == 0
+    # A different name with the same ticker is a different coin.
+    assert db.add_manual_coin("Other Coin", "BBC", "ghostrider") > 0
+
+
+def test_directory_coins_are_added_once(db):
+    db.replace_coin_networks([
+        {"symbol": "BBC", "name": "Babacoin", "name_key": "babacoin",
+         "algorithm": "GhostRider", "hashrate": None, "unit": ""},
+        {"symbol": "XMR", "name": "Monero", "name_key": "monero",
+         "algorithm": "RandomX", "hashrate": None, "unit": ""},
+    ])
+    db.replace_pools([{
+        "id": "1", "name": "pool.example", "domain": "pool.example",
+        "coins": ["BBC", "XMR"],
+        "coin_refs": [{"symbol": "BBC", "name": "Babacoin"},
+                      {"symbol": "XMR", "name": "Monero"}],
+        "fee": 0.5,
+    }])
+    assert db.import_directory_coins() == 2
+    assert db.import_directory_coins() == 0
+    coins = {coin["ticker"]: coin for coin in db.get_all_coins()}
+    assert coins["BBC"]["algorithm"] == "GhostRider"
+    assert coins["BBC"]["source"] == "mining-scan"
+    assert coins["BBC"]["classification"] == "potentially_cpu_mineable"
+    assert any(coin["ticker"] == "BBC" for coin in db.get_mineable_coins(100))
+
+
+def test_curated_babacoin_is_added_once(db):
+    assert db.ensure_curated_coins() >= 1
+    assert db.ensure_curated_coins() == 0
+    coins = [coin for coin in db.get_mineable_coins(500)
+             if coin["ticker"] == "BBC" and coin["name"] == "Babacoin"]
+    assert len(coins) == 1
+    assert coins[0]["algorithm"] == "GhostRider"
+    assert coins[0]["classification"] == "potentially_cpu_mineable"
+
+
 def test_plan_reports_every_problem():
     plan = _plan(algorithm="Ethash", pool_port="", wallet="", miner_path="",
                  threads=0)
@@ -110,6 +174,39 @@ def test_plan_reports_every_problem():
 def test_missing_miner_file_is_a_problem():
     plan = _plan(miner_path="C:/does/not/exist/xmrig.exe")
     assert any("not found" in problem for problem in plan.problems())
+
+
+def test_extra_arguments_are_added_to_the_command():
+    plan = _plan(extra_arguments="--tls --rig-id home")
+    command = plan.command()
+    assert command[-3:] == ["--tls", "--rig-id", "home"]
+    assert plan.problems() == []
+
+
+def test_custom_arguments_replace_the_plan():
+    custom = ["-o", "other.pool:4444", "-u", VALID_XMR, "-p", "x"]
+    plan = _plan(custom_arguments=custom)
+    assert plan.command() == [plan.miner_path] + custom
+    assert "pool.example:3333" not in plan.command()
+
+
+def test_edited_command_can_use_a_miner_outside_the_list():
+    plan = _plan(miner="xmrig", algorithm="GhostRider",
+                 custom_arguments=["-a", "gr", "-o", "pool.example:3333"])
+    assert plan.problems() == []
+
+
+def test_bad_quote_in_extra_arguments_is_a_problem():
+    plan = _plan(extra_arguments="--tls='")
+    assert any("quote" in problem for problem in plan.problems())
+
+
+def test_edited_command_shows_the_full_wallet_only_for_editing():
+    plan = _plan(custom_arguments=["-u", VALID_XMR + ".rig"])
+    assert VALID_XMR in plan.argument_text()
+    shown = plan.command_text()
+    assert VALID_XMR not in shown
+    assert "..." in shown
 
 
 def test_wallet_is_shortened_in_the_shown_command():

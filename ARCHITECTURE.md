@@ -108,7 +108,9 @@ Decisions:
    A pool is attached to a coin only when the pool lists the same ticker **and**
    the same coin name. A shared ticker alone is not evidence, because many
    different coins use the same short ticker. Pools with no named reference
-   stay unattached.
+   stay unattached. A refresh also adds the directory coins that the
+   catalogue lacks, so the coins reach Discover and the CPU coins reach
+   Mining. Those rows use the source name `mining-scan`.
 6. **Rate limits are respected.** CoinGecko free tier allows few calls per
    minute, so enrichment waits 5 seconds between calls, retries once after a
    429, and continues with the other source when one fails.
@@ -137,7 +139,9 @@ Decisions:
    SHA256 checksum when the release publishes one, refuses to continue when a
    checksum exists and does not match, and asks the user to accept an
    unverified file when no checksum is published. Nothing is executed during
-   install. Files go to `miners/`, which git ignores.
+   install. Files go to `miners/`, which git ignores. Supported miners are
+   XMRig, cpuminer-opt and SRBMiner-Multi; SRBMiner-Multi is the one that
+   mines GhostRider, the algorithm of Babacoin (BBC) and Raptoreum (RTM).
 2. **Show the command, then ask.** The exact command is visible before start.
    A confirmation dialog names the pool, the wallet prefix and the electricity
    cost. The process is started with an argument list, never through a shell.

@@ -7,8 +7,8 @@ import logging
 from typing import Dict, Optional
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QGroupBox, QHBoxLayout, QLabel, QProgressBar,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QFrame, QGroupBox, QHBoxLayout, QLabel,
+                               QProgressBar, QVBoxLayout, QWidget)
 
 from ..background import TaskWorker
 from ..cpu import CpuEngine
@@ -16,7 +16,7 @@ from ..database import NebulaDatabase
 from ..enrichment import EnrichmentEngine
 from ..pools import PoolEngine
 from ..verification import VerificationEngine
-from .theme import HudButton
+from .theme import HudButton, add_shadow
 
 logger = logging.getLogger(__name__)
 
@@ -42,17 +42,17 @@ class ResearchSection(QWidget):
 
         coverage = QGroupBox("Coverage")
         coverage_layout = QHBoxLayout(coverage)
-        coverage_layout.setContentsMargins(18, 14, 18, 14)
-        self.coin_count_label = QLabel("Coins: 0")
-        self.details_count_label = QLabel("With details: 0")
-        self.verdict_count_label = QLabel("Verified: 0")
-        self.cpu_count_label = QLabel("CPU assessed: 0")
-        self.pool_count_label = QLabel("Pools: 0")
-        for label in (self.coin_count_label, self.details_count_label,
-                      self.verdict_count_label, self.cpu_count_label,
-                      self.pool_count_label):
-            coverage_layout.addWidget(label)
-        coverage_layout.addStretch(1)
+        coverage_layout.setContentsMargins(14, 10, 14, 10)
+        coverage_layout.setSpacing(10)
+        self.coin_count_label = self._stat_card(coverage_layout, "Coins")
+        self.details_count_label = self._stat_card(
+            coverage_layout, "With details")
+        self.verdict_count_label = self._stat_card(
+            coverage_layout, "Verified")
+        self.cpu_count_label = self._stat_card(
+            coverage_layout, "CPU assessed")
+        self.pool_count_label = self._stat_card(
+            coverage_layout, "Pools")
         layout.addWidget(coverage)
 
         jobs = QGroupBox("Research jobs")
@@ -60,6 +60,7 @@ class ResearchSection(QWidget):
         jobs_layout.setContentsMargins(18, 14, 18, 14)
 
         buttons = QHBoxLayout()
+        buttons.setSpacing(10)
         self.enrich_button = HudButton("Enrich 25 coins")
         self.verify_button = HudButton("Verify 25 coins")
         self.cpu_button = HudButton("Assess 500 coins")
@@ -98,7 +99,37 @@ class ResearchSection(QWidget):
         jobs_layout.addWidget(note)
 
         layout.addWidget(jobs)
+
+        guide = QGroupBox("What each job does")
+        guide_layout = QVBoxLayout(guide)
+        guide_text = QLabel(
+            "Enrich: reads coin details from CoinGecko and CoinPaprika.\n"
+            "Verify: compares the stored facts with the public sources.\n"
+            "Assess CPU: scores how well a coin fits a normal computer.\n"
+            "Refresh pools: rebuilds the pool list from the Mining Scan "
+            "directory.")
+        guide_text.setWordWrap(True)
+        guide_layout.addWidget(guide_text)
+        layout.addWidget(guide)
         layout.addStretch(1)
+
+    @staticmethod
+    def _stat_card(layout: QHBoxLayout, title: str) -> QLabel:
+        """Add one small count card and return its value label."""
+        card = QFrame()
+        card.setObjectName("statCard")
+        add_shadow(card, blur=16, offset_y=3)
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(16, 10, 16, 12)
+        card_layout.setSpacing(2)
+        name = QLabel(title)
+        name.setProperty("class", "stat-label")
+        value = QLabel("0")
+        value.setProperty("class", "stat-count")
+        card_layout.addWidget(name)
+        card_layout.addWidget(value)
+        layout.addWidget(card, 1)
+        return value
 
     # ---------------------------------------------------------------- data
 
@@ -108,16 +139,16 @@ class ResearchSection(QWidget):
             return
         try:
             self.coin_count_label.setText(
-                f"Coins: {self.database.count_coins():,}")
+                f"{self.database.count_coins():,}")
             self.details_count_label.setText(
-                f"With details: {self.database.count_details():,}")
+                f"{self.database.count_details():,}")
             self.verdict_count_label.setText(
-                f"Verified: {self.database.count_verified_coins():,}")
+                f"{self.database.count_verified_coins():,}")
             self.cpu_count_label.setText(
-                f"CPU assessed: {self.database.count_cpu_assessments():,}")
+                f"{self.database.count_cpu_assessments():,}")
             self.pool_count_label.setText(
-                f"Pools: {self.database.count_pools():,}")
-        except Exception as exc:  # noqa: BLE001 - keep the UI alive
+                f"{self.database.count_pools():,}")
+        except Exception as exc:  # noqa: BLE001 - keep the UI live
             logger.error("Could not read coverage counts: %s", exc)
 
     # -------------------------------------------------------------- actions
@@ -208,7 +239,8 @@ class ResearchSection(QWidget):
             return "Done."
         if "pools" in result:
             return (f"Pools stored: {result.get('pools', 0)}. "
-                    f"Coins covered: {result.get('coins_covered', 0)}.")
+                    f"Coins covered: {result.get('coins_covered', 0)}. "
+                    f"Coins added: {result.get('coins_added', 0)}.")
         if "coins_updated" in result:
             return (f"Coins considered: {result.get('coins_considered', 0)}. "
                     f"Coins updated: {result.get('coins_updated', 0)}. "

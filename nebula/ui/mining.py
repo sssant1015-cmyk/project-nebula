@@ -9,16 +9,20 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import shlex
 from typing import Dict, List, Optional
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFileDialog,
-                               QFormLayout, QGroupBox, QHBoxLayout,
+from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox,
+                               QDoubleSpinBox, QFileDialog, QFormLayout,
+                               QGridLayout, QGroupBox, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QMessageBox,
-                               QScrollArea, QSpinBox, QTextEdit, QVBoxLayout,
-                               QWidget)
+                               QPlainTextEdit, QScrollArea, QSpinBox,
+                               QTextEdit, QVBoxLayout, QWidget)
 
 from ..background import TaskWorker
+from ..classification import display_algorithm
+from ..config import CPU_FRIENDLY_ALGORITHMS
 from ..database import NebulaDatabase
 from ..miner_install import MINER_RELEASES, MinerInstaller
 from ..mining import (MINER_LABELS, MiningPlan, MiningRunner, resolve_pool_host,
@@ -27,6 +31,93 @@ from ..profitability import ProfitInputs, estimate, fetch_price, unit_multiplier
 from .theme import HudButton
 
 logger = logging.getLogger(__name__)
+
+
+class AddCoinDialog(QDialog):
+    """Ask for the public details of a coin that is not in the list."""
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Add a coin")
+        layout = QFormLayout(self)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(10)
+
+        self.name_edit = QLineEdit()
+        self.name_edit.setPlaceholderText("Coin name, for example Babacoin")
+        layout.addRow("Name:", self.name_edit)
+
+        self.ticker_edit = QLineEdit()
+        self.ticker_edit.setPlaceholderText("Ticker, for example BBC")
+        layout.addRow("Ticker:", self.ticker_edit)
+
+        self.algorithm_combo = QComboBox()
+        for key in sorted(CPU_FRIENDLY_ALGORITHMS):
+            self.algorithm_combo.addItem(display_algorithm(key), key)
+        index = self.algorithm_combo.findData("ghostrider")
+        self.algorithm_combo.setCurrentIndex(index if index >= 0 else 0)
+        layout.addRow("Algorithm:", self.algorithm_combo)
+
+        self.website_edit = QLineEdit()
+        self.website_edit.setPlaceholderText("Website (optional)")
+        layout.addRow("Website:", self.website_edit)
+
+        note = QLabel("The coin is stored on this computer. Pool names must "
+                      "list this coin before the pool appears.")
+        note.setWordWrap(True)
+        note.setProperty("class", "hint")
+        layout.addRow(note)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addRow(buttons)
+
+        self.name_edit.setFocus()
+
+    def values(self) -> tuple[str, str, str, str]:
+        """Return the name, ticker, algorithm key and website."""
+        return (self.name_edit.text().strip(),
+                self.ticker_edit.text().strip().upper(),
+                str(self.algorithm_combo.currentData() or ""),
+                self.website_edit.text().strip())
+
+
+class CommandDialog(QDialog):
+    """Let the user edit or replace the command arguments."""
+
+    def __init__(self, arguments: str,
+                 parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Edit the command")
+        self.resize(640, 260)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(10)
+
+        note = QLabel(
+            "These are the arguments after the miner program. Add flags, or "
+            "paste the full command from the pool page. Nebula removes the "
+            "miner name at the start and uses the file you chose. The wallet "
+            "is shown in full here.")
+        note.setWordWrap(True)
+        note.setProperty("class", "hint")
+        layout.addWidget(note)
+
+        self.text_edit = QPlainTextEdit(arguments)
+        self.text_edit.setProperty("class", "code")
+        layout.addWidget(self.text_edit, 1)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def text(self) -> str:
+        """Return the edited argument line."""
+        return self.text_edit.toPlainText().strip()
 
 
 class MiningSection(QWidget):
@@ -45,6 +136,7 @@ class MiningSection(QWidget):
         self._check_worker: Optional[TaskWorker] = None
         self._pool_hosts: Dict[tuple, str] = {}
         self._start_after_check = False
+        self._custom_args: List[str] = []
         self._init_ui()
         self._log_timer = QTimer(self)
         self._log_timer.setInterval(700)
@@ -64,8 +156,8 @@ class MiningSection(QWidget):
         outer.addWidget(scroll)
 
         layout = QVBoxLayout(inner)
-        layout.setContentsMargins(20, 16, 20, 16)
-        layout.setSpacing(12)
+        layout.setContentsMargins(22, 18, 22, 18)
+        layout.setSpacing(14)
 
         note = QLabel(
             "Use Download to get the official miner release, or install one "
@@ -73,10 +165,24 @@ class MiningSection(QWidget):
             "confirm. Only public wallet addresses are stored. Never paste a "
             "seed phrase.")
         note.setWordWrap(True)
+        note.setProperty("class", "hint")
         layout.addWidget(note)
 
-        layout.addWidget(self._build_plan_group())
-        layout.addWidget(self._build_wallet_group())
+        columns = QHBoxLayout()
+        columns.setSpacing(14)
+        left = QVBoxLayout()
+        left.setSpacing(14)
+        right = QVBoxLayout()
+        right.setSpacing(14)
+        left.addWidget(self._build_plan_group())
+        left.addWidget(self._build_wallet_group())
+        left.addStretch(1)
+        right.addWidget(self._build_run_group())
+        right.addStretch(1)
+        columns.addLayout(left, 3)
+        columns.addLayout(right, 2)
+        layout.addLayout(columns)
+
         layout.addWidget(self._build_profit_group())
         layout.addStretch(1)
 
@@ -85,9 +191,15 @@ class MiningSection(QWidget):
         layout = QVBoxLayout(group)
 
         form = QFormLayout()
+        coin_row = QHBoxLayout()
+        coin_row.setSpacing(8)
         self.coin_combo = QComboBox()
         self.coin_combo.currentIndexChanged.connect(self._coin_changed)
-        form.addRow("Coin:", self.coin_combo)
+        coin_row.addWidget(self.coin_combo, 1)
+        self.add_coin_button = HudButton("Add coin")
+        self.add_coin_button.clicked.connect(self._add_coin)
+        coin_row.addWidget(self.add_coin_button)
+        form.addRow("Coin:", coin_row)
 
         self.pool_combo = QComboBox()
         form.addRow("Pool:", self.pool_combo)
@@ -142,37 +254,81 @@ class MiningSection(QWidget):
         self.download_button.clicked.connect(self._download_miner)
         path_row.addWidget(self.download_button)
         layout.addLayout(path_row)
+        layout.addStretch(1)
+        return group
+
+    def _build_run_group(self) -> QGroupBox:
+        group = QGroupBox("Run the miner")
+        layout = QVBoxLayout(group)
+        layout.setSpacing(10)
+
+        self.plan_status = QLabel("")
+        self.plan_status.setProperty("class", "plan-status")
+        self.plan_status.setWordWrap(True)
+        self.plan_status.setMinimumHeight(42)
+        layout.addWidget(self.plan_status)
 
         buttons = QHBoxLayout()
-        self.build_button = HudButton("Show command")
-        self.build_button.clicked.connect(self._build_command)
-        self.check_button = HudButton("Check pool")
-        self.check_button.clicked.connect(self._check_pool)
+        buttons.setSpacing(8)
         self.start_button = HudButton("Start mining")
         self.start_button.setProperty("accent", True)
         self.start_button.clicked.connect(self._start_mining)
         self.stop_button = HudButton("Stop")
         self.stop_button.setEnabled(False)
         self.stop_button.clicked.connect(self._stop_mining)
-        buttons.addWidget(self.build_button)
-        buttons.addWidget(self.check_button)
-        buttons.addWidget(self.start_button)
-        buttons.addWidget(self.stop_button)
-        buttons.addStretch(1)
-        self.plan_status = QLabel("")
-        buttons.addWidget(self.plan_status)
+        buttons.addWidget(self.start_button, 1)
+        buttons.addWidget(self.stop_button, 1)
         layout.addLayout(buttons)
+
+        check_row = QHBoxLayout()
+        check_row.setSpacing(8)
+        self.check_button = HudButton("Check pool")
+        self.check_button.clicked.connect(self._check_pool)
+        self.build_button = HudButton("Show command")
+        self.build_button.clicked.connect(self._build_command)
+        check_row.addWidget(self.check_button, 1)
+        check_row.addWidget(self.build_button, 1)
+        layout.addLayout(check_row)
+
+        command_header = QHBoxLayout()
+        command_header.setSpacing(6)
+        self.command_label = QLabel("COMMAND")
+        self.command_label.setProperty("class", "section-label")
+        command_header.addWidget(self.command_label)
+        command_header.addStretch(1)
+        self.edit_command_button = HudButton("Edit")
+        self.edit_command_button.clicked.connect(self._edit_command)
+        self.reset_command_button = HudButton("Reset")
+        self.reset_command_button.clicked.connect(self._reset_command)
+        command_header.addWidget(self.edit_command_button)
+        command_header.addWidget(self.reset_command_button)
+        layout.addLayout(command_header)
 
         self.command_view = QTextEdit()
         self.command_view.setReadOnly(True)
-        self.command_view.setFixedHeight(60)
+        self.command_view.setProperty("class", "code")
+        self.command_view.setFixedHeight(120)
         layout.addWidget(self.command_view)
 
+        extra_row = QHBoxLayout()
+        extra_row.setSpacing(8)
+        extra_row.addWidget(QLabel("Extra arguments:"))
+        self.extra_edit = QLineEdit()
+        self.extra_edit.setPlaceholderText(
+            "Flags to add to the command, for example --tls")
+        self.extra_edit.textChanged.connect(self._build_command)
+        extra_row.addWidget(self.extra_edit, 1)
+        layout.addLayout(extra_row)
+
+        log_label = QLabel("MINER OUTPUT")
+        log_label.setProperty("class", "section-label")
+        layout.addWidget(log_label)
         self.log_view = QTextEdit()
         self.log_view.setReadOnly(True)
-        self.log_view.setFixedHeight(130)
+        self.log_view.setProperty("class", "code")
+        self.log_view.setMinimumHeight(220)
         self.log_view.setPlaceholderText("Miner output appears here.")
-        layout.addWidget(self.log_view)
+        layout.addWidget(self.log_view, 1)
         return group
 
     def _build_wallet_group(self) -> QGroupBox:
@@ -180,7 +336,7 @@ class MiningSection(QWidget):
         layout = QVBoxLayout(group)
         self.wallets_view = QTextEdit()
         self.wallets_view.setReadOnly(True)
-        self.wallets_view.setFixedHeight(100)
+        self.wallets_view.setFixedHeight(88)
         layout.addWidget(self.wallets_view)
 
         reward_row = QHBoxLayout()
@@ -188,6 +344,7 @@ class MiningSection(QWidget):
         self.reward_amount = QDoubleSpinBox()
         self.reward_amount.setRange(0.0, 1e12)
         self.reward_amount.setDecimals(8)
+        self.reward_amount.setMinimumWidth(140)
         reward_row.addWidget(self.reward_amount)
         reward_row.addWidget(QLabel("Note:"))
         self.reward_note = QLineEdit()
@@ -204,23 +361,28 @@ class MiningSection(QWidget):
     def _build_profit_group(self) -> QGroupBox:
         group = QGroupBox("Profitability estimate")
         layout = QVBoxLayout(group)
-        form = QFormLayout()
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(8)
 
         self.hashrate_spin = self._number_field(
-            form, "Your hash rate (H/s):", 1e18)
+            grid, "Your hash rate (H/s):", 1e18, 0, 0)
         self.network_spin = self._number_field(
-            form, "Network hash rate (H/s):", 1e24)
+            grid, "Network hash rate (H/s):", 1e24, 1, 0)
         self.reward_spin = self._number_field(
-            form, "Block reward (coins):", 1e9)
+            grid, "Block reward (coins):", 1e9, 2, 0)
         self.blocktime_spin = self._number_field(
-            form, "Block time (seconds):", 86400)
-        self.price_spin = self._number_field(form, "Coin price (USD):", 1e9)
-        self.fee_spin = self._number_field(form, "Pool fee (%):", 100)
+            grid, "Block time (seconds):", 86400, 3, 0)
+        self.price_spin = self._number_field(
+            grid, "Coin price (USD):", 1e9, 0, 1)
+        self.fee_spin = self._number_field(grid, "Pool fee (%):", 100, 1, 1)
         self.power_spin = self._number_field(
-            form, "Computer power (watts):", 10000)
+            grid, "Computer power (watts):", 10000, 2, 1)
         self.cost_spin = self._number_field(
-            form, "Power cost (USD per kWh):", 100)
-        layout.addLayout(form)
+            grid, "Power cost (USD per kWh):", 100, 3, 1)
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(3, 1)
+        layout.addLayout(grid)
 
         buttons = QHBoxLayout()
         self.price_button = HudButton("Fetch price")
@@ -235,17 +397,21 @@ class MiningSection(QWidget):
 
         self.profit_view = QTextEdit()
         self.profit_view.setReadOnly(True)
-        self.profit_view.setFixedHeight(120)
+        self.profit_view.setFixedHeight(110)
         layout.addWidget(self.profit_view)
+        layout.addStretch(1)
         return group
 
     @staticmethod
-    def _number_field(form: QFormLayout, label: str,
-                      maximum: float) -> QDoubleSpinBox:
+    def _number_field(grid: QGridLayout, label: str, maximum: float,
+                      row: int, column: int) -> QDoubleSpinBox:
         field = QDoubleSpinBox()
         field.setRange(0.0, maximum)
         field.setDecimals(4)
-        form.addRow(label, field)
+        text = QLabel(label)
+        text.setProperty("class", "field-label")
+        grid.addWidget(text, row, column * 2)
+        grid.addWidget(field, row, column * 2 + 1)
         return field
 
     # ---------------------------------------------------------------- data
@@ -358,7 +524,7 @@ class MiningSection(QWidget):
         info = MINER_RELEASES.get(miner)
         if info is None:
             return
-        verified = bool(info.get("checksum_asset"))
+        verified = bool(info.get("checksum_asset") or info.get("digest"))
         if verified:
             question = (
                 f"Download {MINER_LABELS.get(miner, miner)} from its official "
@@ -501,11 +667,15 @@ class MiningSection(QWidget):
             threads=self.threads_spin.value(),
             miner=self.miner_combo.currentData(),
             miner_path=self.path_edit.text().strip(),
+            extra_arguments=self.extra_edit.text().strip(),
+            custom_arguments=list(self._custom_args),
         )
 
     def _build_command(self) -> None:
         plan = self._plan()
         problems = plan.problems()
+        self.command_label.setText(
+            "COMMAND (EDITED)" if self._custom_args else "COMMAND")
         self.command_view.setPlainText(plan.command_text())
         if problems:
             self.plan_status.setText(problems[0])
@@ -577,6 +747,68 @@ class MiningSection(QWidget):
         new = lines[self._log_index:]
         self._log_index = len(lines)
         self.log_view.append("\n".join(new))
+
+    def _edit_command(self) -> None:
+        """Let the user change the arguments or paste a pool command."""
+        dialog = CommandDialog(self._plan().argument_text(), self)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        text = dialog.text()
+        if not text:
+            self._custom_args = []
+            self._build_command()
+            return
+        try:
+            args = shlex.split(text)
+        except ValueError:
+            QMessageBox.warning(self, "Command",
+                                "There is an unmatched quote in the command.")
+            return
+        self._custom_args = self._strip_program(args)
+        self._build_command()
+
+    def _strip_program(self, args: List[str]) -> List[str]:
+        """Drop the program name when a full command was pasted."""
+        if not args:
+            return args
+        first = os.path.basename(args[0]).lower()
+        chosen = os.path.basename(self.path_edit.text().strip()).lower()
+        if first.endswith(".exe") or first == chosen or "miner" in first:
+            return args[1:]
+        return args
+
+    def _reset_command(self) -> None:
+        """Go back to the command that the plan makes."""
+        self._custom_args = []
+        self.extra_edit.blockSignals(True)
+        self.extra_edit.clear()
+        self.extra_edit.blockSignals(False)
+        self._build_command()
+
+    def _add_coin(self) -> None:
+        """Add a coin by hand and select it in the plan."""
+        if not self.database:
+            return
+        dialog = AddCoinDialog(self)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        name, ticker, algorithm, website = dialog.values()
+        if not name or not ticker:
+            QMessageBox.warning(self, "Add coin",
+                                "Enter a name and a ticker.")
+            return
+        coin_id = self.database.add_manual_coin(name, ticker, algorithm,
+                                                website)
+        if not coin_id:
+            QMessageBox.information(
+                self, "Add coin",
+                "A coin with this name and ticker is already in the list.")
+            return
+        self.refresh()
+        index = self.coin_combo.findData(coin_id)
+        if index >= 0:
+            self.coin_combo.setCurrentIndex(index)
+        self.data_changed.emit()
 
     def _save_wallet(self) -> None:
         coin = self.current_coin()

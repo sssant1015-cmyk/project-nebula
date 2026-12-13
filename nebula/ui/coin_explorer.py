@@ -343,7 +343,8 @@ class CoinExplorerSection(QWidget):
             return "Done."
         if "pools" in result:
             return (f"Pools stored: {result.get('pools', 0)}. "
-                    f"Coins covered: {result.get('coins_covered', 0)}.")
+                    f"Coins covered: {result.get('coins_covered', 0)}. "
+                    f"Coins added: {result.get('coins_added', 0)}.")
         if "coins_updated" in result:
             return (f"Detail records saved: {result.get('records_saved', 0)}. "
                     f"Failed: {result.get('failed', 0)}.")

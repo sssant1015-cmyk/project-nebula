@@ -55,15 +55,15 @@ QFrame#headerCard {
 }
 
 QLabel#appTitle {
-    font-size: 30px;
+    font-size: 26px;
     font-weight: 700;
-    letter-spacing: 2px;
+    letter-spacing: 3px;
     color: #0b2a4a;
 }
 
 QLabel#appSubtitle {
     font-size: 12px;
-    letter-spacing: 2px;
+    letter-spacing: 3px;
     color: #1f6fd0;
 }
 
@@ -196,8 +196,8 @@ QFrame#statCard:hover {
 }
 
 QGroupBox {
-    margin-top: 18px;
-    padding: 16px 12px 12px 12px;
+    margin-top: 24px;
+    padding: 20px 14px 14px 14px;
 }
 
 QGroupBox::title {
@@ -205,6 +205,7 @@ QGroupBox::title {
     subcontrol-position: top left;
     left: 14px;
     padding: 0 6px;
+    background-color: #f8fbff;
     color: #0f5aa8;
     font-weight: 700;
     font-size: 15px;
@@ -223,9 +224,43 @@ QLabel[class="stat-value"] {
     font-weight: 700;
 }
 
+QLabel[class="stat-count"] {
+    color: #0b2a4a;
+    font-size: 21px;
+    font-weight: 700;
+}
+
+QLabel[class="hint"] {
+    color: #47637f;
+    font-size: 13px;
+    font-style: italic;
+    padding: 2px 2px 4px 2px;
+}
+
+QLabel[class="plan-status"] {
+    color: #0b2a4a;
+    background-color: #eaf3fd;
+    border: 1px solid #b7d2ec;
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 13px;
+}
+
+QLabel[class="section-label"] {
+    color: #0f5aa8;
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 1px;
+}
+
+QLabel[class="field-label"] {
+    color: #123a5e;
+    font-size: 14px;
+}
+
 /* ------------------------------------------------------------ text input */
 
-QLineEdit, QComboBox {
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
     background-color: #ffffff;
     color: #0a1a2a;
     border: 1px solid #a9c8e6;
@@ -237,9 +272,30 @@ QLineEdit, QComboBox {
     selection-color: #ffffff;
 }
 
-QLineEdit:focus, QComboBox:focus, QComboBox:on {
+QLineEdit:focus, QComboBox:focus, QComboBox:on,
+QSpinBox:focus, QDoubleSpinBox:focus {
     border-color: #1769c4;
     background-color: #ffffff;
+}
+
+QTextEdit, QPlainTextEdit {
+    background-color: #fbfdff;
+    color: #0a1a2a;
+    border: 1px solid #c4dbf0;
+    border-radius: 8px;
+    padding: 4px 6px;
+    selection-background-color: #2f86e0;
+    selection-color: #ffffff;
+}
+
+QTextEdit[class="code"] {
+    font-family: "Consolas", "Courier New", monospace;
+    font-size: 12px;
+}
+
+QScrollArea {
+    background: transparent;
+    border: none;
 }
 
 QComboBox::drop-down {

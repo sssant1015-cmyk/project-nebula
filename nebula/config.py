@@ -109,6 +109,24 @@ POW_ALGORITHMS = {
     "heavyhash",
 }
 
+# Coins that the free catalogue sources often miss. The app adds them at
+# start-up so the Mining tab can offer them. Public chain facts only.
+CURATED_COINS = (
+    {
+        "name": "Babacoin",
+        "ticker": "BBC",
+        "algorithm": "GhostRider",
+        "consensus": "Proof-of-Work",
+        "website": "https://babacoin.network/",
+        "github_repo": "https://github.com/babacoinbbc/babacoin",
+        "blockchain_explorer": "https://explorer.babacoin.network/",
+        "description": (
+            "Babacoin is a GhostRider proof-of-work chain and a fork of the "
+            "Raptoreum codebase. It can be mined on a CPU."),
+        "source": "curated",
+    },
+)
+
 # Preliminary classification labels.
 CLASSIFICATION_LABELS = {
     "discovered": "Discovered",

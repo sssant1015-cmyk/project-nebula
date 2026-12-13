@@ -14,10 +14,11 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Dict, Iterator, List, Optional, Tuple
 
-from .classification import normalize_name_key
+from .classification import classify_coin, display_algorithm, normalize_name_key
 from .config import (
     CLASSIFICATION_RANK,
     CPU_FRIENDLY_ALGORITHMS,
+    CURATED_COINS,
     POW_ALGORITHMS,
     SOURCE_DEFINITIONS,
 )
@@ -312,6 +313,79 @@ class NebulaDatabase:
                     (name, info["base_url"], 1 if info["enabled_by_default"] else 0),
                 )
             self.conn.commit()
+
+    def ensure_curated_coins(self) -> int:
+        """Add the curated coins that the free sources often miss.
+
+        Safe to call more than once. A coin is added only when no coin with
+        the same ticker and name exists. The database constructor does not
+        call this, so scans and tests still start with an empty catalogue.
+        """
+        added = 0
+        now = datetime.now().isoformat()
+        with self._lock:
+            for info in CURATED_COINS:
+                row = self.conn.execute(
+                    """SELECT id FROM cryptocurrencies
+                       WHERE ticker = ? COLLATE NOCASE
+                         AND name = ? COLLATE NOCASE""",
+                    (info["ticker"], info["name"]),
+                ).fetchone()
+                if row:
+                    continue
+                classification = classify_coin(
+                    info.get("algorithm"), info.get("consensus"),
+                    info.get("description"))
+                self.conn.execute(
+                    """INSERT INTO cryptocurrencies
+                       (name, ticker, website, github_repo,
+                        blockchain_explorer, algorithm, consensus, description,
+                        source, discovery_date, last_updated, classification,
+                        is_duplicate, duplicate_of_id)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)""",
+                    (info["name"], info["ticker"], info.get("website", ""),
+                     info.get("github_repo", ""),
+                     info.get("blockchain_explorer", ""),
+                     info.get("algorithm", ""), info.get("consensus", ""),
+                     info.get("description", ""), info.get("source", "curated"),
+                     now, now, classification),
+                )
+                added += 1
+            self._commit()
+        return added
+
+    def add_manual_coin(self, name: str, ticker: str, algorithm: str,
+                        website: str = "") -> int:
+        """Add one coin by hand. Return its id, or 0 for a duplicate.
+
+        The coin gets a proof-of-work classification from the algorithm, so it
+        appears in the Mining tab at once. A coin is a duplicate only when
+        both the name and the ticker match.
+        """
+        name = (name or "").strip()
+        ticker = (ticker or "").strip().upper()
+        key = (algorithm or "").strip().lower()
+        if not name or not ticker or not key:
+            return 0
+        with self._lock:
+            row = self.conn.execute(
+                """SELECT id FROM cryptocurrencies
+                   WHERE ticker = ? COLLATE NOCASE
+                     AND name = ? COLLATE NOCASE""",
+                (ticker, name),
+            ).fetchone()
+            if row:
+                return 0
+        coin = Cryptocurrency(
+            name=name,
+            ticker=ticker,
+            website=(website or "").strip(),
+            algorithm=display_algorithm(key),
+            consensus="Proof-of-Work",
+            source="manual",
+            classification=classify_coin(key, "Proof-of-Work"),
+        )
+        return self._insert_new(coin)
 
     def seed_algorithms(self) -> None:
         """Insert the known algorithms if they are missing."""
@@ -1035,6 +1109,69 @@ class NebulaDatabase:
                 )
             self._commit()
         return len(rows)
+
+    def import_directory_coins(self) -> int:
+        """Add coins from the pool directory that the catalogue lacks.
+
+        The directory is the free Mining Scan export. A coin is added only
+        when no coin with the same ticker and name exists, so a second call
+        adds nothing. The algorithm comes from the coin export when it has
+        one, which lets CPU coins reach the Mining tab.
+        """
+        with self._lock:
+            existing = {
+                (str(row["ticker"] or "").upper(), normalize_name_key(row["name"]))
+                for row in self.conn.execute(
+                    "SELECT ticker, name FROM cryptocurrencies")
+            }
+            network_rows = self.conn.execute(
+                "SELECT symbol, name, name_key, algorithm FROM coin_networks"
+            ).fetchall()
+            algorithms = {
+                (str(row["symbol"] or "").upper(), row["name_key"]):
+                    str(row["algorithm"] or "")
+                for row in network_rows
+            }
+            candidates: Dict[Tuple[str, str], str] = {}
+            for row in network_rows:
+                symbol = str(row["symbol"] or "").strip().upper()[:20]
+                name = str(row["name"] or "").strip()[:120]
+                if symbol and name:
+                    candidates[(symbol, name)] = str(row["algorithm"] or "")
+            for row in self.conn.execute(
+                    "SELECT DISTINCT ticker, coin_name FROM pool_coins"):
+                symbol = str(row["ticker"] or "").strip().upper()[:20]
+                name = str(row["coin_name"] or "").strip()[:120]
+                if not symbol or not name:
+                    continue
+                key = (symbol, name)
+                if key not in candidates:
+                    candidates[key] = algorithms.get(
+                        (symbol, normalize_name_key(name)), "")
+
+            now = datetime.now().isoformat()
+            added = 0
+            for (symbol, name), algorithm in candidates.items():
+                key = (symbol, normalize_name_key(name))
+                if not key[1] or key in existing:
+                    continue
+                display = display_algorithm(algorithm)
+                consensus = "Proof-of-Work" if display else ""
+                self.conn.execute(
+                    """INSERT INTO cryptocurrencies
+                       (name, ticker, website, github_repo,
+                        blockchain_explorer, algorithm, consensus, description,
+                        source, discovery_date, last_updated, classification,
+                        is_duplicate, duplicate_of_id)
+                       VALUES (?, ?, '', '', '', ?, ?, '', 'mining-scan',
+                               ?, ?, ?, 0, 0)""",
+                    (name, symbol, display, consensus, now, now,
+                     classify_coin(display, consensus)),
+                )
+                existing.add(key)
+                added += 1
+            self._commit()
+        return added
 
     def get_coin_network(self, ticker: str, name: str = "") -> Optional[Dict]:
         """Return the network figures for one coin, matched on ticker and name."""

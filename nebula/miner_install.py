@@ -42,6 +42,13 @@ MINER_RELEASES = {
         "checksum_asset": "",
         "website": "https://github.com/JayDDee/cpuminer-opt/releases",
     },
+    "srbminer": {
+        "repo": "doktor83/SRBMiner-Multi",
+        "asset_suffix": "-win64.zip",
+        "checksum_asset": "",
+        "digest": True,
+        "website": "https://github.com/doktor83/SRBMiner-Multi/releases",
+    },
 }
 
 ProgressCallback = Callable[[Dict[str, Any]], None]
@@ -148,6 +155,13 @@ class MinerInstaller:
                         expected = parse_checksums(
                             checksum_response.text).get(asset_name, "")
 
+            # GitHub publishes a SHA256 digest for newer release files. Use it
+            # when the project has no checksum file of its own.
+            if not expected:
+                digest_value = str(asset.get("digest") or "")
+                if digest_value.lower().startswith("sha256:"):
+                    expected = digest_value.split(":", 1)[1].strip().lower()
+
             if not expected and not accept_unverified:
                 raise RuntimeError(
                     "The official release publishes no checksum for this file. "
@@ -217,6 +231,11 @@ class MinerInstaller:
         if miner == "xmrig":
             for path in exes:
                 if os.path.basename(path).lower() == "xmrig.exe":
+                    return path
+            return exes[0]
+        if miner == "srbminer":
+            for path in exes:
+                if os.path.basename(path).lower() == "srbminer-multi.exe":
                     return path
             return exes[0]
         # cpuminer ships one program per CPU feature set. The plain AVX2
