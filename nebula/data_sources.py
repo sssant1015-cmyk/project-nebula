@@ -65,6 +65,7 @@ def normalize_record(raw: Any) -> Optional[Dict[str, str]]:
     return {
         "name": name,
         "ticker": ticker,
+        "external_id": _text(raw.get("external_id") or raw.get("id"), 200),
         "website": _url(raw.get("website")),
         "github_repo": _url(raw.get("github_repo")),
         "blockchain_explorer": _url(raw.get("blockchain_explorer")),
@@ -193,6 +194,7 @@ class CoinGeckoSource(DataSource):
             normalized = normalize_record({
                 "name": item.get("name"),
                 "ticker": item.get("symbol"),
+                "external_id": item.get("id"),
             })
             if normalized:
                 records.append(normalized)
@@ -225,6 +227,7 @@ class CoinPaprikaSource(DataSource):
             normalized = normalize_record({
                 "name": item.get("name"),
                 "ticker": item.get("symbol"),
+                "external_id": item.get("id"),
             })
             if normalized:
                 records.append(normalized)
@@ -276,6 +279,7 @@ class GitHubSource(DataSource):
             normalized = normalize_record({
                 "name": item.get("name") or item.get("full_name"),
                 "ticker": "",
+                "external_id": item.get("full_name"),
                 "website": item.get("homepage"),
                 "github_repo": item.get("html_url"),
                 "description": description,

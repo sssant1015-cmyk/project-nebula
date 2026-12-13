@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Dict, Iterator, List, Optional, Tuple
 
+from .classification import normalize_name_key
 from .config import (
     CLASSIFICATION_RANK,
     CPU_FRIENDLY_ALGORITHMS,
@@ -113,7 +114,95 @@ class NebulaDatabase:
                     ON cryptocurrencies(classification);
                 CREATE INDEX IF NOT EXISTS idx_coins_discovery_date
                     ON cryptocurrencies(discovery_date);
+
+                CREATE TABLE IF NOT EXISTS coin_external_ids (
+                    coin_id INTEGER NOT NULL,
+                    source TEXT NOT NULL,
+                    external_id TEXT NOT NULL,
+                    PRIMARY KEY (coin_id, source)
+                );
+                CREATE INDEX IF NOT EXISTS idx_external_ids
+                    ON coin_external_ids(external_id);
+
+                CREATE TABLE IF NOT EXISTS coin_details (
+                    coin_id INTEGER NOT NULL,
+                    source TEXT NOT NULL,
+                    name TEXT,
+                    algorithm TEXT,
+                    consensus TEXT,
+                    description TEXT,
+                    homepage TEXT,
+                    github TEXT,
+                    explorer TEXT,
+                    genesis_date TEXT,
+                    categories TEXT,
+                    fetched_at TEXT NOT NULL,
+                    PRIMARY KEY (coin_id, source)
+                );
+
+                CREATE TABLE IF NOT EXISTS verifications (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    coin_id INTEGER NOT NULL,
+                    field TEXT NOT NULL,
+                    value TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL,
+                    confidence INTEGER NOT NULL DEFAULT 0,
+                    source TEXT NOT NULL DEFAULT '',
+                    evidence TEXT NOT NULL DEFAULT '',
+                    checked_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_verifications_coin
+                    ON verifications(coin_id);
+
+                CREATE TABLE IF NOT EXISTS cpu_assessments (
+                    coin_id INTEGER PRIMARY KEY,
+                    verdict TEXT NOT NULL,
+                    score INTEGER NOT NULL DEFAULT 0,
+                    reasons TEXT NOT NULL DEFAULT '',
+                    profile TEXT NOT NULL DEFAULT '',
+                    checked_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS pools (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    domain TEXT NOT NULL,
+                    fee REAL,
+                    miners INTEGER,
+                    hashrate TEXT,
+                    payout_schemes TEXT,
+                    coins TEXT NOT NULL DEFAULT '',
+                    confidence INTEGER NOT NULL DEFAULT 0,
+                    last_metric_at TEXT,
+                    fetched_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS pool_coins (
+                    pool_id TEXT NOT NULL,
+                    ticker TEXT NOT NULL,
+                    coin_name TEXT NOT NULL DEFAULT '',
+                    name_key TEXT NOT NULL DEFAULT '',
+                    PRIMARY KEY (pool_id, ticker, name_key)
+                );
+                CREATE INDEX IF NOT EXISTS idx_pool_coins_ticker
+                    ON pool_coins(ticker);
             """)
+            # Older databases stored only the ticker. Rebuild that cache so a
+            # shared ticker can no longer link a pool to the wrong coin.
+            columns = {row["name"] for row in self.conn.execute(
+                "PRAGMA table_info(pool_coins)")}
+            if "name_key" not in columns:
+                self.conn.executescript("""
+                    DROP TABLE IF EXISTS pool_coins;
+                    CREATE TABLE pool_coins (
+                        pool_id TEXT NOT NULL,
+                        ticker TEXT NOT NULL,
+                        coin_name TEXT NOT NULL DEFAULT '',
+                        name_key TEXT NOT NULL DEFAULT '',
+                        PRIMARY KEY (pool_id, ticker, name_key)
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_pool_coins_ticker
+                        ON pool_coins(ticker);
+                """)
             # Find candidates with "name = ? COLLATE NOCASE" so these indexes
             # are used. A LOWER() comparison cannot use an index.
             self.conn.executescript("""
@@ -527,6 +616,341 @@ class NebulaDatabase:
                 f"ORDER BY {column}"
             ).fetchall()
         return [str(row["value"]) for row in rows if row["value"]]
+
+    # ------------------------------------------------------------ intelligence
+
+    def set_external_id(self, coin_id: int, source: str,
+                        external_id: str) -> None:
+        """Remember the id a source uses for a coin."""
+        external_id = (external_id or "").strip()[:200]
+        if not coin_id or not source or not external_id:
+            return
+        try:
+            with self._lock:
+                self.conn.execute(
+                    """INSERT INTO coin_external_ids (coin_id, source, external_id)
+                       VALUES (?, ?, ?)
+                       ON CONFLICT(coin_id, source) DO UPDATE SET
+                           external_id = excluded.external_id""",
+                    (coin_id, source, external_id),
+                )
+                self._commit()
+        except sqlite3.Error as exc:
+            logger.error("Error saving external id for %s: %s", coin_id, exc)
+
+    def get_external_ids(self, coin_id: int) -> Dict[str, str]:
+        """Return ``{source: external id}`` for one coin."""
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT source, external_id FROM coin_external_ids WHERE coin_id = ?",
+                (coin_id,),
+            ).fetchall()
+        return {row["source"]: row["external_id"] for row in rows}
+
+    def save_details(self, coin_id: int, source: str, details: Dict) -> None:
+        """Store or replace the detail record of one source for one coin."""
+        now = datetime.now().isoformat()
+        with self._lock:
+            self.conn.execute(
+                """INSERT INTO coin_details
+                       (coin_id, source, name, algorithm, consensus, description,
+                        homepage, github, explorer, genesis_date, categories,
+                        fetched_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(coin_id, source) DO UPDATE SET
+                       name = excluded.name,
+                       algorithm = excluded.algorithm,
+                       consensus = excluded.consensus,
+                       description = excluded.description,
+                       homepage = excluded.homepage,
+                       github = excluded.github,
+                       explorer = excluded.explorer,
+                       genesis_date = excluded.genesis_date,
+                       categories = excluded.categories,
+                       fetched_at = excluded.fetched_at""",
+                (coin_id, source, details.get("name", ""),
+                 details.get("algorithm", ""), details.get("consensus", ""),
+                 details.get("description", ""), details.get("homepage", ""),
+                 details.get("github", ""), details.get("explorer", ""),
+                 details.get("genesis_date", ""), details.get("categories", ""),
+                 now),
+            )
+            self._commit()
+
+    def get_details(self, coin_id: int) -> List[Dict]:
+        """Return every stored detail record for one coin."""
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT * FROM coin_details WHERE coin_id = ? ORDER BY source",
+                (coin_id,),
+            ).fetchall()
+        return [self._row_to_dict(row) for row in rows]
+
+    def count_details(self) -> int:
+        """Return the number of coins that have at least one detail record."""
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT COUNT(DISTINCT coin_id) AS count FROM coin_details"
+            ).fetchone()
+        return int(row["count"]) if row else 0
+
+    def coins_to_enrich(self, limit: int = 25,
+                        only_unknown: bool = False) -> List[Dict]:
+        """Return coins that have a source id but no detail record yet.
+
+        Coins that look CPU-mineable come first, then proof-of-work coins.
+        """
+        where = "AND d.coin_id IS NULL" if only_unknown else ""
+        query = f"""
+            SELECT c.* FROM cryptocurrencies c
+            JOIN coin_external_ids e ON e.coin_id = c.id
+            LEFT JOIN coin_details d ON d.coin_id = c.id
+            WHERE e.external_id != ''
+              AND e.source IN ('coingecko', 'coinpaprika') {where}
+            GROUP BY c.id
+            ORDER BY CASE c.classification
+                         WHEN 'potentially_cpu_mineable' THEN 0
+                         WHEN 'potential_pow' THEN 1
+                         WHEN 'requires_verification' THEN 2
+                         ELSE 3 END,
+                     c.id
+            LIMIT ?
+        """
+        with self._lock:
+            rows = self.conn.execute(query, (int(limit),)).fetchall()
+        return [self._row_to_dict(row) for row in rows]
+
+    def coins_to_verify(self, limit: int = 25) -> List[Dict]:
+        """Return coins that can be checked and have no result yet."""
+        query = """
+            SELECT c.* FROM cryptocurrencies c
+            WHERE (EXISTS (SELECT 1 FROM coin_details d WHERE d.coin_id = c.id)
+                   OR COALESCE(TRIM(c.website), '') != ''
+                   OR COALESCE(TRIM(c.github_repo), '') != '')
+              AND NOT EXISTS (SELECT 1 FROM verifications v WHERE v.coin_id = c.id)
+            ORDER BY CASE c.classification
+                         WHEN 'potentially_cpu_mineable' THEN 0
+                         WHEN 'potential_pow' THEN 1
+                         ELSE 2 END,
+                     c.id
+            LIMIT ?
+        """
+        with self._lock:
+            rows = self.conn.execute(query, (int(limit),)).fetchall()
+        return [self._row_to_dict(row) for row in rows]
+
+    def coins_to_assess(self, limit: int = 500) -> List[Dict]:
+        """Return coins with an algorithm and no CPU result yet."""
+        query = """
+            SELECT c.* FROM cryptocurrencies c
+            WHERE COALESCE(TRIM(c.algorithm), '') != ''
+              AND NOT EXISTS (SELECT 1 FROM cpu_assessments a
+                              WHERE a.coin_id = c.id)
+            ORDER BY CASE c.classification
+                         WHEN 'potentially_cpu_mineable' THEN 0
+                         WHEN 'potential_pow' THEN 1
+                         ELSE 2 END,
+                     c.id
+            LIMIT ?
+        """
+        with self._lock:
+            rows = self.conn.execute(query, (int(limit),)).fetchall()
+        return [self._row_to_dict(row) for row in rows]
+
+    def get_coin(self, coin_id: int) -> Optional[Dict]:
+        """Return one coin row by id."""
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT * FROM cryptocurrencies WHERE id = ?", (coin_id,)
+            ).fetchone()
+        return self._row_to_dict(row) if row else None
+
+    def apply_details_to_coin(self, coin_id: int, details: List[Dict]) -> List[str]:
+        """Fill empty coin fields from detail records.
+
+        Only missing values are written, so discovery data is never overwritten
+        by a later source. Returns the names of the fields that changed.
+        """
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT * FROM cryptocurrencies WHERE id = ?", (coin_id,)
+            ).fetchone()
+        if not row:
+            return []
+        coin = Cryptocurrency.from_dict(dict(row))
+        changed: List[str] = []
+        pairs = (
+            ("website", "homepage"),
+            ("github_repo", "github"),
+            ("blockchain_explorer", "explorer"),
+            ("algorithm", "algorithm"),
+            ("consensus", "consensus"),
+            ("description", "description"),
+        )
+        for field, key in pairs:
+            if getattr(coin, field):
+                continue
+            for detail in details:
+                value = (detail.get(key) or "").strip()
+                if value:
+                    if key == "algorithm":
+                        from .classification import display_algorithm
+                        value = display_algorithm(value)
+                    setattr(coin, field, value)
+                    changed.append(field)
+                    break
+
+        if "algorithm" in changed or "consensus" in changed:
+            from .classification import classify_coin
+            new_class = classify_coin(
+                coin.algorithm, coin.consensus, coin.description
+            )
+            if CLASSIFICATION_RANK.get(new_class, 0) > CLASSIFICATION_RANK.get(
+                    coin.classification, 0):
+                coin.classification = new_class
+                changed.append("classification")
+
+        if changed:
+            coin.last_updated = datetime.now().isoformat()
+            self.update_coin(coin)
+        return changed
+
+    def replace_verifications(self, coin_id: int, rows: List[Dict]) -> None:
+        """Replace the current verification records of one coin."""
+        now = datetime.now().isoformat()
+        with self._lock:
+            self.conn.execute(
+                "DELETE FROM verifications WHERE coin_id = ?", (coin_id,)
+            )
+            for row in rows:
+                self.conn.execute(
+                    """INSERT INTO verifications
+                           (coin_id, field, value, status, confidence, source,
+                            evidence, checked_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (coin_id, row.get("field", ""), row.get("value", ""),
+                     row.get("status", "unverified"),
+                     int(row.get("confidence", 0)), row.get("source", ""),
+                     row.get("evidence", "")[:1000], now),
+                )
+            self._commit()
+
+    def get_verifications(self, coin_id: int) -> List[Dict]:
+        """Return the verification records of one coin."""
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT * FROM verifications WHERE coin_id = ? ORDER BY id",
+                (coin_id,),
+            ).fetchall()
+        return [self._row_to_dict(row) for row in rows]
+
+    def count_verified_coins(self) -> int:
+        """Return the number of coins with at least one confirmed field."""
+        with self._lock:
+            row = self.conn.execute(
+                """SELECT COUNT(DISTINCT coin_id) AS count FROM verifications
+                   WHERE status = 'confirmed'"""
+            ).fetchone()
+        return int(row["count"]) if row else 0
+
+    def save_cpu_assessment(self, coin_id: int, verdict: str, score: int,
+                            reasons: str, profile: str) -> None:
+        """Store the CPU fit result of one coin."""
+        now = datetime.now().isoformat()
+        with self._lock:
+            self.conn.execute(
+                """INSERT INTO cpu_assessments
+                       (coin_id, verdict, score, reasons, profile, checked_at)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(coin_id) DO UPDATE SET
+                       verdict = excluded.verdict,
+                       score = excluded.score,
+                       reasons = excluded.reasons,
+                       profile = excluded.profile,
+                       checked_at = excluded.checked_at""",
+                (coin_id, verdict, int(score), reasons, profile, now),
+            )
+            self._commit()
+
+    def get_cpu_assessment(self, coin_id: int) -> Optional[Dict]:
+        """Return the stored CPU fit result of one coin."""
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT * FROM cpu_assessments WHERE coin_id = ?", (coin_id,)
+            ).fetchone()
+        return self._row_to_dict(row) if row else None
+
+    def count_cpu_assessments(self) -> int:
+        """Return the number of assessed coins."""
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT COUNT(*) AS count FROM cpu_assessments"
+            ).fetchone()
+        return int(row["count"]) if row else 0
+
+    def replace_pools(self, pool_rows: List[Dict]) -> int:
+        """Replace the whole pool directory. Return the stored pool count."""
+        now = datetime.now().isoformat()
+        with self._lock:
+            self.conn.execute("DELETE FROM pool_coins")
+            self.conn.execute("DELETE FROM pools")
+            for pool in pool_rows:
+                self.conn.execute(
+                    """INSERT OR REPLACE INTO pools
+                           (id, name, domain, fee, miners, hashrate,
+                            payout_schemes, coins, confidence, last_metric_at,
+                            fetched_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (pool["id"], pool["name"], pool["domain"], pool.get("fee"),
+                     pool.get("miners"), pool.get("hashrate", ""),
+                     pool.get("payout_schemes", ""),
+                     " ".join(pool.get("coins", []))[:20000],
+                     int(pool.get("confidence", 0)),
+                     pool.get("last_metric_at", ""), now),
+                )
+                for ref in pool.get("coin_refs", []):
+                    ticker = str(ref.get("symbol", "")).upper()[:20]
+                    name = str(ref.get("name", "")).strip()[:120]
+                    key = normalize_name_key(name)
+                    if not ticker or not key:
+                        continue
+                    self.conn.execute(
+                        """INSERT OR IGNORE INTO pool_coins
+                               (pool_id, ticker, coin_name, name_key)
+                           VALUES (?, ?, ?, ?)""",
+                        (pool["id"], ticker, name, key),
+                    )
+            self._commit()
+        return len(pool_rows)
+
+    def get_pools_for_ticker(self, ticker: str, name: str = "",
+                             limit: int = 10) -> List[Dict]:
+        """Return pools that list both the ticker and the coin name.
+
+        A shared ticker alone is not evidence: many different coins use the
+        same short ticker. An empty name returns nothing.
+        """
+        ticker = (ticker or "").strip().upper()
+        key = normalize_name_key(name)
+        if not ticker or not key:
+            return []
+        with self._lock:
+            rows = self.conn.execute(
+                """SELECT p.* FROM pools p
+                   JOIN pool_coins pc ON pc.pool_id = p.id
+                   WHERE pc.ticker = ? AND pc.name_key = ?
+                   ORDER BY COALESCE(p.miners, -1) DESC, p.confidence DESC,
+                            p.fee ASC
+                   LIMIT ?""",
+                (ticker, key, int(limit)),
+            ).fetchall()
+        return [self._row_to_dict(row) for row in rows]
+
+    def count_pools(self) -> int:
+        """Return the number of stored pools."""
+        with self._lock:
+            row = self.conn.execute("SELECT COUNT(*) AS count FROM pools").fetchone()
+        return int(row["count"]) if row else 0
 
     # --------------------------------------------------------------- settings
 

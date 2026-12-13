@@ -212,6 +212,10 @@ class DiscoveryEngine:
                             new_rows += 1
                         else:
                             merged += 1
+                        external_id = record.get("external_id", "")
+                        if external_id:
+                            self.database.set_external_id(
+                                row_id, source_name, external_id)
                 except Exception as exc:  # noqa: BLE001 - skip one bad record
                     logger.error("Error storing record from %s: %s", source_name, exc)
         return new_rows, merged

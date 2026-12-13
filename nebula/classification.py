@@ -88,6 +88,15 @@ def normalize_algorithm(value: Optional[str]) -> str:
     return text
 
 
+def normalize_name_key(value: Optional[str]) -> str:
+    """Return a comparison key for a coin name: letters and digits only.
+
+    Tickers collide often, so a pool is matched to a coin only when the pool
+    lists the same ticker and the same name.
+    """
+    return re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
+
+
 def display_algorithm(value: Optional[str]) -> str:
     """Return the display form of an algorithm name."""
     key = normalize_algorithm(value)

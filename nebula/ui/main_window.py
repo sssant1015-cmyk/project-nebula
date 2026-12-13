@@ -15,6 +15,7 @@ from ..discovery_engine import DiscoveryEngine
 from .coin_explorer import CoinExplorerSection
 from .discover import DiscoverSection
 from .overview import OverviewSection
+from .research import ResearchSection
 from .settings import SettingsSection
 from .theme import add_shadow
 
@@ -65,11 +66,13 @@ class NebulaMainWindow(QMainWindow):
         self.overview = OverviewSection(database)
         self.discover = DiscoverSection(database)
         self.coin_explorer = CoinExplorerSection(database)
+        self.research = ResearchSection(database)
         self.settings = SettingsSection(database)
 
         self.tabs.addTab(self.overview, "Overview")
         self.tabs.addTab(self.discover, "Discover")
         self.tabs.addTab(self.coin_explorer, "Coin Explorer")
+        self.tabs.addTab(self.research, "Research")
         self.tabs.addTab(self.settings, "Settings")
 
         self.status_bar = QStatusBar()
@@ -78,6 +81,8 @@ class NebulaMainWindow(QMainWindow):
 
         # Wiring
         self.discover.coin_selected.connect(self._show_coin)
+        self.coin_explorer.data_changed.connect(self._refresh_lists)
+        self.research.data_changed.connect(self._refresh_lists)
         self.settings.scan_requested.connect(self.start_scan)
         self.settings.cancel_requested.connect(self.cancel_scan)
         self.settings.frequency_changed.connect(self._on_frequency_changed)
@@ -97,7 +102,13 @@ class NebulaMainWindow(QMainWindow):
         """Reload every section from the database."""
         self.overview.refresh()
         self.discover.refresh()
+        self.research.refresh()
         self.settings.refresh()
+
+    def _refresh_lists(self) -> None:
+        """Reload the lists after a research job changed coin data."""
+        self.overview.refresh()
+        self.discover.refresh()
 
     def start_scan(self) -> None:
         """Start a background discovery scan."""

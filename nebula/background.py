@@ -54,6 +54,38 @@ class DiscoveryWorker(QThread):
             self.failed.emit(str(exc))
 
 
+class TaskWorker(QThread):
+    """Run one function in a thread and report progress.
+
+    The function receives ``(progress_callback, cancel_event)`` and returns a
+    dict. It may start its own event loop with ``asyncio.run``.
+    """
+
+    progress = Signal(dict)
+    completed = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, task, parent: Optional[QObject] = None) -> None:
+        super().__init__(parent)
+        self.task = task
+        self._cancel_event = threading.Event()
+
+    def cancel(self) -> None:
+        """Ask the task to stop at its next check point."""
+        self._cancel_event.set()
+
+    def run(self) -> None:  # noqa: D401 - Qt entry point
+        """Qt thread entry point."""
+        try:
+            result = self.task(self.progress.emit, self._cancel_event)
+            if asyncio.iscoroutine(result):
+                result = asyncio.run(result)
+            self.completed.emit(result or {})
+        except Exception as exc:  # noqa: BLE001 - report, never crash the app
+            logger.exception("Background task failed")
+            self.failed.emit(str(exc))
+
+
 class ScanScheduler(QObject):
     """Timer that can start scans at a fixed interval.
 

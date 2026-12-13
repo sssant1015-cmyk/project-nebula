@@ -74,3 +74,45 @@ from discovered repositories.
 * Classification is preliminary. It is not a security audit and not a promise
   that a coin can be mined on a CPU.
 * No automatic scheduled scan runs until the user picks an interval.
+
+## Phase 2 to 5 (added 2026-12-13)
+
+| Module | Responsibility |
+| --- | --- |
+| `nebula/enrichment.py` | Phase 2: fetch coin details from CoinGecko and CoinPaprika and fill empty coin fields |
+| `nebula/verification.py` | Phase 3: compare algorithm and consensus across sources, check stored links |
+| `nebula/cpu.py` | Phase 4: detect this computer and judge whether a coin's algorithm fits it |
+| `nebula/pools.py` | Phase 5: download and store the mining pool directory |
+| `nebula/background.py` | `TaskWorker`: runs one job in a thread with progress and cancel |
+| `nebula/ui/research.py` | Research tab: coverage counts and batch jobs |
+
+New tables: `coin_external_ids`, `coin_details`, `verifications`,
+`cpu_assessments`, `pools`, `pool_coins`.
+
+Decisions:
+
+1. **Enrichment needs a source id.** Each source now keeps the id it uses for a
+   coin (`external_id`) in `coin_external_ids`. Only CoinGecko and CoinPaprika
+   ids feed enrichment.
+2. **Fill, never overwrite.** `apply_details_to_coin` writes a field only when
+   it is empty. A classification can rise, never fall.
+3. **Verification is evidence.** An algorithm is `confirmed` only when two or
+   more sources agree. Different values are stored as `conflict`, not resolved
+   silently. Links are checked by HTTP status.
+4. **CPU fit is a comparison, not a benchmark.** It uses real detected cores,
+   threads and memory, and the published memory need per thread. No miner is
+   downloaded, no hashing test is run.
+5. **Pools come from one free directory.** The Mining Scan export lists every
+   pool with its coins, fee, miners and payout schemes. Pool data is third
+   party and may be stale; the export publishes its own freshness marker.
+   A pool is attached to a coin only when the pool lists the same ticker **and**
+   the same coin name. A shared ticker alone is not evidence, because many
+   different coins use the same short ticker. Pools with no named reference
+   stay unattached.
+6. **Rate limits are respected.** CoinGecko free tier allows few calls per
+   minute, so enrichment waits 5 seconds between calls, retries once after a
+   429, and continues with the other source when one fails.
+
+Limits: enrichment of the full catalogue takes hours at the free rate. A third
+of GitHub-only records have no detail source. Pool fees and miner counts are
+as published by the directory, not measured here.
