@@ -141,7 +141,8 @@ class NebulaMainWindow(QMainWindow):
         elif phase == "complete":
             summary = event.get("summary") or {}
             self.status_bar.showMessage(
-                f"Scan complete: {summary.get('coins_stored', 0)} coins stored."
+                f"Scan complete. New coins: {summary.get('coins_new', 0):,}. "
+                f"Merged records: {summary.get('coins_merged', 0):,}."
             )
 
     def _on_summary(self, summary: dict) -> None:
@@ -150,8 +151,9 @@ class NebulaMainWindow(QMainWindow):
             message = "Scan cancelled."
         else:
             message = (
-                f"Scan finished. {summary.get('coins_stored', 0)} coins stored, "
-                f"{summary.get('failed_sources', 0)} source(s) failed."
+                f"Scan finished. New coins: {summary.get('coins_new', 0):,}. "
+                f"Merged records: {summary.get('coins_merged', 0):,}. "
+                f"Failed sources: {summary.get('failed_sources', 0)}."
             )
         self.status_bar.showMessage(message)
         self.settings.message_label.setText(message)

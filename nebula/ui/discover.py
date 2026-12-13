@@ -284,7 +284,8 @@ class DiscoverSection(QWidget):
 
         self._filtered = filtered
         self._model.set_coins(filtered)
-        self.count_label.setText(f"{len(filtered)} of {len(self._coins)} coins")
+        self.count_label.setText(
+            f"{len(filtered):,} of {len(self._coins):,} coins")
         self.table_view.scrollToTop()
 
     def _on_row_clicked(self, index) -> None:

@@ -68,6 +68,8 @@ class DiscoveryEngine:
             "skipped_sources": 0,
             "coins_found": 0,
             "coins_stored": 0,
+            "coins_new": 0,
+            "coins_merged": 0,
             "cancelled": False,
             "details": [],
             "breakdown": {},
@@ -111,7 +113,10 @@ class DiscoveryEngine:
                         source.fetch(client), timeout=self.timeout
                     )
                     summary["coins_found"] += len(records)
-                    stored = self._store(records, source.name, cancel_event)
+                    new, merged = self._store(records, source.name, cancel_event)
+                    stored = new + merged
+                    summary["coins_new"] += new
+                    summary["coins_merged"] += merged
                     summary["coins_stored"] += stored
                     summary["successful_sources"] += 1
                     self.database.record_scan(source.name, "completed", "", stored)
@@ -120,10 +125,13 @@ class DiscoveryEngine:
                         "status": "completed",
                         "records": len(records),
                         "stored": stored,
+                        "new": new,
+                        "merged": merged,
                         "error": "",
                     })
                     self._emit(progress, phase="finished", source=source.name,
-                               ok=True, stored=stored, summary=summary)
+                               ok=True, stored=stored, new=new, merged=merged,
+                               summary=summary)
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:  # noqa: BLE001 - isolate every source
@@ -157,9 +165,14 @@ class DiscoveryEngine:
     # -------------------------------------------------------------- store
 
     def _store(self, records: List[Dict[str, Any]], source_name: str,
-               cancel_event: Optional[threading.Event]) -> int:
-        """Validate, classify and store records. Return the stored count."""
-        stored = 0
+               cancel_event: Optional[threading.Event]) -> tuple:
+        """Validate, classify and store records.
+
+        Returns ``(new_rows, merged_records)``. A merged record matched a coin
+        that was already in the catalogue, so it did not add a row.
+        """
+        new_rows = 0
+        merged = 0
         # One transaction for the whole batch: a commit per record is slow.
         with self.database.bulk():
             for index, raw in enumerate(records):
@@ -193,11 +206,15 @@ class DiscoveryEngine:
                         last_updated=now,
                         classification=classification,
                     )
-                    if self.database.insert_coin(coin) > 0:
-                        stored += 1
+                    row_id, is_new = self.database.store_coin(coin)
+                    if row_id:
+                        if is_new:
+                            new_rows += 1
+                        else:
+                            merged += 1
                 except Exception as exc:  # noqa: BLE001 - skip one bad record
                     logger.error("Error storing record from %s: %s", source_name, exc)
-        return stored
+        return new_rows, merged
 
     def get_classification_stats(self) -> Dict[str, int]:
         """Get statistics by classification."""

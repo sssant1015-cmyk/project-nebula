@@ -12,7 +12,7 @@ import sqlite3
 import threading
 from contextlib import contextmanager
 from datetime import datetime, timedelta
-from typing import Dict, Iterator, List, Optional
+from typing import Dict, Iterator, List, Optional, Tuple
 
 from .config import (
     CLASSIFICATION_RANK,
@@ -222,10 +222,19 @@ class NebulaDatabase:
         Returns the row id, or 0 when the coin has no usable name.
         Different projects that share a ticker are kept apart and flagged.
         """
+        return self.store_coin(coin)[0]
+
+    def store_coin(self, coin: Cryptocurrency) -> Tuple[int, bool]:
+        """Store one coin and report whether it created a new row.
+
+        Returns ``(row id, is_new)``. A record merged into an existing
+        project returns that project's id and False. A record with no usable
+        name returns ``(0, False)``.
+        """
         name = (coin.name or "").strip()
         ticker = (coin.ticker or "").strip().upper()
         if not name:
-            return 0
+            return 0, False
         coin.name = name
         coin.ticker = ticker
 
@@ -240,14 +249,14 @@ class NebulaDatabase:
 
         if same_project is not None:
             self._merge_into(same_project, coin)
-            return same_project["id"]
+            return same_project["id"], False
 
         if candidates:
             # Same ticker or same name, but not the same project.
             coin.is_duplicate = True
             coin.duplicate_of_id = candidates[0]["id"]
 
-        return self._insert_new(coin)
+        return self._insert_new(coin), True
 
     def _merge_into(self, existing: Dict, coin: Cryptocurrency) -> None:
         """Fill missing fields of an existing project with new evidence."""

@@ -98,7 +98,10 @@ class SettingsSection(QWidget):
         scan_layout.addWidget(self.progress_bar)
 
         self.current_source_label = QLabel("Current source: idle")
-        self.counts_label = QLabel("Successful: 0   Failed: 0   Skipped: 0   Coins stored: 0")
+        self.counts_label = QLabel(
+            "Successful: 0   Failed: 0   Skipped: 0   "
+            "New coins: 0   Merged: 0"
+        )
         self.message_label = QLabel("No scan has run in this session.")
         self.message_label.setWordWrap(True)
         scan_layout.addWidget(self.current_source_label)
@@ -223,7 +226,8 @@ class SettingsSection(QWidget):
             f"Successful: {summary.get('successful_sources', 0)}   "
             f"Failed: {summary.get('failed_sources', 0)}   "
             f"Skipped: {summary.get('skipped_sources', 0)}   "
-            f"Coins stored: {summary.get('coins_stored', 0)}"
+            f"New coins: {summary.get('coins_new', 0):,}   "
+            f"Merged: {summary.get('coins_merged', 0):,}"
         )
         self.counts_label.setText(counts)
 
@@ -239,8 +243,9 @@ class SettingsSection(QWidget):
         elif phase == "finished":
             if event.get("ok"):
                 self.message_label.setText(
-                    f"{event.get('source')} completed. Stored "
-                    f"{event.get('stored', 0)} coins."
+                    f"{event.get('source')} completed. "
+                    f"New coins: {event.get('new', 0):,}. "
+                    f"Merged records: {event.get('merged', 0):,}."
                 )
             else:
                 self.message_label.setText(
@@ -254,7 +259,8 @@ class SettingsSection(QWidget):
                 self.message_label.setText("Scan cancelled.")
             else:
                 self.message_label.setText(
-                    "Scan complete: "
-                    f"{summary.get('coins_stored', 0)} coins stored from "
-                    f"{summary.get('successful_sources', 0)} sources."
+                    "Scan complete. "
+                    f"New coins: {summary.get('coins_new', 0):,}. "
+                    f"Merged records: {summary.get('coins_merged', 0):,}. "
+                    f"Sources: {summary.get('successful_sources', 0)}."
                 )

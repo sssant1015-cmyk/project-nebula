@@ -1,8 +1,8 @@
 """HUD theme for Project Nebula.
 
-The look is blue, white and black. Buttons lift a little on hover and sink
-when pressed. Cards and panels cast a soft shadow so they sit above the
-black background.
+The look is light blue, white and dark text, in Times New Roman. Buttons lift
+a little on hover and sink when pressed. Cards and panels cast a soft shadow
+so they sit above the background.
 """
 
 from __future__ import annotations
@@ -16,22 +16,22 @@ from PySide6.QtWidgets import (QApplication, QGraphicsDropShadowEffect,
                                QPushButton, QWidget)
 
 COLORS = {
-    "bg": "#04070d",
-    "panel": "#0a1220",
-    "panel_high": "#0e1a2c",
-    "line": "#1b3050",
-    "blue": "#2f7bff",
-    "blue_soft": "#6fb2ff",
-    "white": "#eaf3ff",
-    "muted": "#8ba3c4",
+    "bg": "#e7eff9",
+    "panel": "#f8fbff",
+    "panel_high": "#ffffff",
+    "line": "#b7d2ec",
+    "blue": "#1769c4",
+    "blue_soft": "#3b8de0",
+    "text": "#0a1a2a",
+    "muted": "#47637f",
 }
 
 STYLESHEET = """
 QWidget {
-    background-color: #04070d;
-    color: #eaf3ff;
-    font-family: "Segoe UI", "Inter", sans-serif;
-    font-size: 13px;
+    background-color: #e7eff9;
+    color: #0a1a2a;
+    font-family: "Times New Roman", "Liberation Serif", serif;
+    font-size: 14px;
 }
 
 QLabel, QCheckBox, QRadioButton {
@@ -39,9 +39,9 @@ QLabel, QCheckBox, QRadioButton {
 }
 
 QToolTip {
-    background-color: #0e1a2c;
-    color: #eaf3ff;
-    border: 1px solid #2f7bff;
+    background-color: #ffffff;
+    color: #0a1a2a;
+    border: 1px solid #1769c4;
     padding: 4px 6px;
 }
 
@@ -49,147 +49,150 @@ QToolTip {
 
 QFrame#headerCard {
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 #081226, stop:0.5 #0b1c36, stop:1 #071022);
-    border: 1px solid #1e3f68;
+        stop:0 #cfe4fb, stop:0.5 #bcd9f7, stop:1 #dcebfd);
+    border: 1px solid #96bfe6;
     border-radius: 12px;
 }
 
 QLabel#appTitle {
-    font-size: 26px;
+    font-size: 30px;
     font-weight: 700;
-    letter-spacing: 6px;
-    color: #f2f8ff;
+    letter-spacing: 2px;
+    color: #0b2a4a;
 }
 
 QLabel#appSubtitle {
-    font-size: 11px;
-    letter-spacing: 3px;
-    color: #5f9bff;
+    font-size: 12px;
+    letter-spacing: 2px;
+    color: #1f6fd0;
 }
 
 QLabel#panelTitle {
-    font-size: 16px;
-    font-weight: 600;
-    color: #dcecff;
+    font-size: 18px;
+    font-weight: 700;
+    color: #0b2a4a;
 }
 
 /* ------------------------------------------------------------------ tabs */
 
 QTabWidget::pane {
-    border: 1px solid #1b3050;
+    border: 1px solid #b7d2ec;
     border-radius: 10px;
-    background-color: #060b14;
+    background-color: #eef5fd;
     top: -1px;
 }
 
 QTabBar::tab {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #0d1a2c, stop:1 #081120);
-    color: #8ba3c4;
-    border: 1px solid #16263d;
+        stop:0 #dce9f7, stop:1 #cfe0f3);
+    color: #3a5b7d;
+    border: 1px solid #b7d2ec;
     border-bottom: none;
     border-top-left-radius: 8px;
     border-top-right-radius: 8px;
     padding: 9px 22px;
     margin-right: 3px;
+    font-size: 14px;
 }
 
 QTabBar::tab:hover {
-    color: #dcecff;
+    color: #0b2a4a;
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #16314f, stop:1 #0c1c31);
+        stop:0 #eef6ff, stop:1 #dbeafb);
 }
 
 QTabBar::tab:selected {
-    color: #ffffff;
-    border-color: #2f7bff;
+    color: #0b2a4a;
+    font-weight: 700;
+    border-color: #1769c4;
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #1c4a86, stop:1 #0d2340);
+        stop:0 #ffffff, stop:1 #eaf3fd);
 }
 
 /* --------------------------------------------------------------- buttons */
 
 QPushButton {
-    color: #dbe9ff;
+    color: #0b2a4a;
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #1d3a63, stop:0.45 #14294a, stop:1 #0c1a30);
-    border: 1px solid #2a5f9f;
+        stop:0 #e3eefb, stop:0.45 #cfe1f6, stop:1 #bcd4ee);
+    border: 1px solid #7fb0dd;
     border-radius: 8px;
     padding: 8px 16px;
     min-height: 14px;
+    font-size: 14px;
 }
 
 QPushButton:hover {
-    color: #ffffff;
-    border-color: #6fb2ff;
+    color: #06213d;
+    border-color: #1769c4;
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #2b5b96, stop:0.45 #1c3f6c, stop:1 #102541);
+        stop:0 #ffffff, stop:0.45 #dcecfd, stop:1 #c3ddf7);
 }
 
 QPushButton:pressed {
     padding-top: 10px;
     padding-bottom: 6px;
-    border-color: #2f7bff;
+    border-color: #0f5aa8;
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #0a1728, stop:1 #071120);
+        stop:0 #a9cdf0, stop:1 #c7e0f8);
 }
 
 QPushButton:focus {
     outline: none;
-    border-color: #6fb2ff;
+    border-color: #1769c4;
 }
 
 QPushButton:disabled {
-    color: #5d7089;
-    border-color: #1a2a40;
-    background: #0a1220;
+    color: #8aa0b6;
+    border-color: #cbdcee;
+    background: #e6eef8;
 }
 
 QPushButton[accent="true"] {
-    color: #041018;
+    color: #ffffff;
     font-weight: 700;
-    border-color: #7fc0ff;
+    border-color: #0f5aa8;
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #9ed0ff, stop:0.5 #4f9bff, stop:1 #2f6fd6);
+        stop:0 #2f86e0, stop:0.5 #1f74ce, stop:1 #1769c4);
 }
 
 QPushButton[accent="true"]:hover {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #c4e2ff, stop:0.5 #6fb2ff, stop:1 #3f85f0);
+        stop:0 #4f9df0, stop:0.5 #2f86e0, stop:1 #1f6fd0);
 }
 
 QPushButton[accent="true"]:pressed {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #2f6fd6, stop:1 #4f9bff);
+        stop:0 #0f5aa8, stop:1 #1f6fd0);
     padding-top: 10px;
     padding-bottom: 6px;
 }
 
 QPushButton[accent="true"]:disabled {
-    color: #5d7089;
-    background: #0a1220;
-    border-color: #1a2a40;
+    color: #f2f7fc;
+    background: #a7bfd6;
+    border-color: #cbdcee;
 }
 
 /* ----------------------------------------------------------------- cards */
 
 QFrame#card, QGroupBox {
-    background-color: #0a1220;
-    border: 1px solid #1b3050;
+    background-color: #f8fbff;
+    border: 1px solid #b7d2ec;
     border-radius: 10px;
 }
 
 QFrame#statCard {
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 #0c1a2e, stop:1 #081222);
-    border: 1px solid #1d3a5e;
+        stop:0 #ffffff, stop:1 #e6f0fb);
+    border: 1px solid #a9c8e6;
     border-radius: 12px;
 }
 
 QFrame#statCard:hover {
-    border-color: #2f7bff;
+    border-color: #1769c4;
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 #12263f, stop:1 #0a1728);
+        stop:0 #ffffff, stop:1 #d7e8fa);
 }
 
 QGroupBox {
@@ -202,38 +205,41 @@ QGroupBox::title {
     subcontrol-position: top left;
     left: 14px;
     padding: 0 6px;
-    color: #6fb2ff;
-    font-weight: 600;
+    color: #0f5aa8;
+    font-weight: 700;
+    font-size: 15px;
     letter-spacing: 1px;
 }
 
 QLabel[class="stat-label"] {
-    color: #8ba3c4;
-    font-size: 11px;
+    color: #47637f;
+    font-size: 13px;
     letter-spacing: 1px;
 }
 
 QLabel[class="stat-value"] {
-    color: #f2f8ff;
-    font-size: 22px;
+    color: #0b2a4a;
+    font-size: 26px;
     font-weight: 700;
 }
 
 /* ------------------------------------------------------------ text input */
 
 QLineEdit, QComboBox {
-    background-color: #070d18;
-    color: #eaf3ff;
-    border: 1px solid #1e3450;
+    background-color: #ffffff;
+    color: #0a1a2a;
+    border: 1px solid #a9c8e6;
     border-radius: 8px;
     padding: 6px 10px;
     min-height: 18px;
-    selection-background-color: #2f7bff;
+    font-size: 14px;
+    selection-background-color: #2f86e0;
+    selection-color: #ffffff;
 }
 
 QLineEdit:focus, QComboBox:focus, QComboBox:on {
-    border-color: #6fb2ff;
-    background-color: #0a1526;
+    border-color: #1769c4;
+    background-color: #ffffff;
 }
 
 QComboBox::drop-down {
@@ -250,22 +256,24 @@ QComboBox::down-arrow {
 }
 
 QComboBox QAbstractItemView {
-    background-color: #0a1526;
-    color: #eaf3ff;
-    border: 1px solid #2f7bff;
-    selection-background-color: #1b4f8a;
+    background-color: #ffffff;
+    color: #0a1a2a;
+    border: 1px solid #1769c4;
+    selection-background-color: #d7e8fa;
+    selection-color: #0b2a4a;
     outline: none;
 }
 
 /* ---------------------------------------------------------------- tables */
 
 QTableView {
-    background-color: #060c16;
-    alternate-background-color: #0a1424;
-    gridline-color: #101d30;
-    border: 1px solid #1b3050;
+    background-color: #ffffff;
+    alternate-background-color: #eef5fd;
+    gridline-color: #d3e4f5;
+    border: 1px solid #b7d2ec;
     border-radius: 10px;
-    selection-background-color: #1b4f8a;
+    color: #0a1a2a;
+    selection-background-color: #2f86e0;
     selection-color: #ffffff;
     outline: none;
 }
@@ -276,45 +284,46 @@ QTableView::item {
 }
 
 QTableView::item:hover {
-    background-color: #10233b;
+    background-color: #e2effc;
 }
 
 QTableView::item:selected {
-    background-color: #1b4f8a;
+    background-color: #2f86e0;
     color: #ffffff;
 }
 
 QHeaderView::section {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #142946, stop:1 #0b1a2e);
-    color: #9fc2f0;
+        stop:0 #d5e6f9, stop:1 #c1daf3);
+    color: #123a5e;
     border: none;
-    border-right: 1px solid #16283f;
-    border-bottom: 1px solid #24405f;
+    border-right: 1px solid #aecde9;
+    border-bottom: 1px solid #8fb9e0;
     padding: 7px 8px;
-    font-weight: 600;
+    font-weight: 700;
+    font-size: 14px;
 }
 
 QTableCornerButton::section {
-    background-color: #0b1a2e;
+    background-color: #c1daf3;
     border: none;
 }
 
 /* --------------------------------------------------------------- progress */
 
 QProgressBar {
-    background-color: #081120;
-    border: 1px solid #1b3050;
+    background-color: #e2edf9;
+    border: 1px solid #a9c8e6;
     border-radius: 7px;
     height: 14px;
     text-align: center;
-    color: #dcecff;
+    color: #0b2a4a;
 }
 
 QProgressBar::chunk {
     border-radius: 6px;
     background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-        stop:0 #2f7bff, stop:1 #7fc0ff);
+        stop:0 #1769c4, stop:1 #57a5f0);
 }
 
 /* -------------------------------------------------------------- scrollbar */
@@ -326,13 +335,13 @@ QScrollBar:vertical {
 }
 
 QScrollBar::handle:vertical {
-    background: #1e3a5c;
+    background: #b9d3ec;
     border-radius: 4px;
     min-height: 30px;
 }
 
 QScrollBar::handle:vertical:hover {
-    background: #2f7bff;
+    background: #1769c4;
 }
 
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
@@ -346,13 +355,13 @@ QScrollBar:horizontal {
 }
 
 QScrollBar::handle:horizontal {
-    background: #1e3a5c;
+    background: #b9d3ec;
     border-radius: 4px;
     min-width: 30px;
 }
 
 QScrollBar::handle:horizontal:hover {
-    background: #2f7bff;
+    background: #1769c4;
 }
 
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
@@ -362,16 +371,15 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
 /* ------------------------------------------------------------- status bar */
 
 QStatusBar {
-    background-color: #060b14;
-    color: #8ba3c4;
-    border-top: 1px solid #14233a;
+    background-color: #dce9f7;
+    color: #3a5b7d;
+    border-top: 1px solid #b7d2ec;
 }
 
 QStatusBar::item {
     border: none;
 }
 """
-
 
 ASSET_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 
@@ -382,19 +390,19 @@ def _stylesheet() -> str:
 
 
 def apply_theme(app: QApplication) -> None:
-    """Apply the HUD palette, font and stylesheet to one application."""
+    """Apply the light blue palette, font and stylesheet to the application."""
     app.setStyle("Fusion")
-    app.setFont(QFont("Segoe UI", 10))
+    app.setFont(QFont("Times New Roman", 11))
     app.setStyleSheet(_stylesheet())
 
 
 def add_shadow(widget: QWidget, blur: int = 26, offset_y: int = 6,
-               alpha: int = 190) -> QGraphicsDropShadowEffect:
+               alpha: int = 90) -> QGraphicsDropShadowEffect:
     """Give a widget a soft shadow so it lifts off the background."""
     effect = QGraphicsDropShadowEffect(widget)
     effect.setBlurRadius(blur)
     effect.setOffset(0, offset_y)
-    effect.setColor(QColor(0, 0, 0, alpha))
+    effect.setColor(QColor(20, 60, 110, alpha))
     widget.setGraphicsEffect(effect)
     return effect
 
@@ -405,7 +413,7 @@ class HudButton(QPushButton):
     def __init__(self, text: str = "", parent: Optional[QWidget] = None) -> None:
         super().__init__(text, parent)
         self.setCursor(Qt.PointingHandCursor)
-        self._shadow = add_shadow(self, blur=14, offset_y=3, alpha=200)
+        self._shadow = add_shadow(self, blur=14, offset_y=3, alpha=110)
         self._glow = QPropertyAnimation(self._shadow, b"blurRadius", self)
         self._glow.setDuration(140)
         self._glow.setEasingCurve(QEasingCurve.OutCubic)
@@ -418,19 +426,19 @@ class HudButton(QPushButton):
         self._glow.start()
 
     def enterEvent(self, event) -> None:  # noqa: N802 - Qt override
-        self._animate(30, QColor(47, 123, 255, 170))
+        self._animate(30, QColor(23, 105, 196, 150))
         super().enterEvent(event)
 
     def leaveEvent(self, event) -> None:  # noqa: N802 - Qt override
-        self._animate(14, QColor(0, 0, 0, 200))
+        self._animate(14, QColor(20, 60, 110, 110))
         super().leaveEvent(event)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt override
-        self._animate(8, QColor(47, 123, 255, 90))
+        self._animate(8, QColor(23, 105, 196, 80))
         super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - Qt override
         self._animate(30 if self.underMouse() else 14,
-                      QColor(47, 123, 255, 170) if self.underMouse()
-                      else QColor(0, 0, 0, 200))
+                      QColor(23, 105, 196, 150) if self.underMouse()
+                      else QColor(20, 60, 110, 110))
         super().mouseReleaseEvent(event)
