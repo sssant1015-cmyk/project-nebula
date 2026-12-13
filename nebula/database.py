@@ -185,6 +185,58 @@ class NebulaDatabase:
                 );
                 CREATE INDEX IF NOT EXISTS idx_pool_coins_ticker
                     ON pool_coins(ticker);
+
+                CREATE TABLE IF NOT EXISTS coin_networks (
+                    symbol TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    name_key TEXT NOT NULL,
+                    algorithm TEXT NOT NULL DEFAULT '',
+                    hashrate REAL,
+                    unit TEXT NOT NULL DEFAULT '',
+                    fetched_at TEXT NOT NULL,
+                    PRIMARY KEY (symbol, name_key)
+                );
+
+                CREATE TABLE IF NOT EXISTS wallets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    coin_id INTEGER NOT NULL,
+                    address TEXT NOT NULL,
+                    label TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    UNIQUE(coin_id, address)
+                );
+
+                CREATE TABLE IF NOT EXISTS mining_sessions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    coin_id INTEGER NOT NULL,
+                    wallet_id INTEGER NOT NULL DEFAULT 0,
+                    pool_domain TEXT NOT NULL DEFAULT '',
+                    miner TEXT NOT NULL DEFAULT '',
+                    threads INTEGER NOT NULL DEFAULT 0,
+                    started_at TEXT NOT NULL,
+                    ended_at TEXT,
+                    status TEXT NOT NULL DEFAULT 'running'
+                );
+
+                CREATE TABLE IF NOT EXISTS rewards (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    wallet_id INTEGER NOT NULL,
+                    coin_id INTEGER NOT NULL,
+                    amount REAL NOT NULL DEFAULT 0,
+                    note TEXT NOT NULL DEFAULT '',
+                    recorded_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS scan_runs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    started_at TEXT NOT NULL,
+                    finished_at TEXT NOT NULL,
+                    trigger TEXT NOT NULL DEFAULT 'manual',
+                    coins_new INTEGER NOT NULL DEFAULT 0,
+                    coins_merged INTEGER NOT NULL DEFAULT 0,
+                    failed_sources INTEGER NOT NULL DEFAULT 0,
+                    cancelled INTEGER NOT NULL DEFAULT 0
+                );
             """)
             # Older databases stored only the ticker. Rebuild that cache so a
             # shared ticker can no longer link a pool to the wrong coin.
@@ -951,6 +1003,218 @@ class NebulaDatabase:
         with self._lock:
             row = self.conn.execute("SELECT COUNT(*) AS count FROM pools").fetchone()
         return int(row["count"]) if row else 0
+
+    def get_mineable_coins(self, limit: int = 200) -> List[Dict]:
+        """Return coins with a CPU-friendly algorithm, for the mining planner."""
+        with self._lock:
+            rows = self.conn.execute(
+                """SELECT * FROM cryptocurrencies
+                   WHERE classification = 'potentially_cpu_mineable'
+                     AND COALESCE(TRIM(algorithm), '') != ''
+                   ORDER BY name LIMIT ?""",
+                (int(limit),),
+            ).fetchall()
+        return [self._row_to_dict(row) for row in rows]
+
+    # ----------------------------------------------------------- coin networks
+
+    def replace_coin_networks(self, rows: List[Dict]) -> int:
+        """Replace the coin network table from the pool directory."""
+        now = datetime.now().isoformat()
+        with self._lock:
+            self.conn.execute("DELETE FROM coin_networks")
+            for row in rows:
+                self.conn.execute(
+                    """INSERT OR REPLACE INTO coin_networks
+                           (symbol, name, name_key, algorithm, hashrate, unit,
+                            fetched_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (row["symbol"], row["name"], row["name_key"],
+                     row.get("algorithm", ""), row.get("hashrate"),
+                     row.get("unit", ""), now),
+                )
+            self._commit()
+        return len(rows)
+
+    def get_coin_network(self, ticker: str, name: str = "") -> Optional[Dict]:
+        """Return the network figures for one coin, matched on ticker and name."""
+        ticker = (ticker or "").strip().upper()
+        key = normalize_name_key(name)
+        if not ticker or not key:
+            return None
+        with self._lock:
+            row = self.conn.execute(
+                """SELECT * FROM coin_networks
+                   WHERE symbol = ? AND name_key = ?""",
+                (ticker, key),
+            ).fetchone()
+        return self._row_to_dict(row) if row else None
+
+    # ---------------------------------------------------------------- wallets
+
+    def add_wallet(self, coin_id: int, address: str, label: str = "") -> int:
+        """Save a public wallet address. Returns its id, or 0."""
+        address = (address or "").strip()
+        if not coin_id or not address:
+            return 0
+        now = datetime.now().isoformat()
+        try:
+            with self._lock:
+                cursor = self.conn.execute(
+                    """INSERT INTO wallets (coin_id, address, label, created_at)
+                       VALUES (?, ?, ?, ?)
+                       ON CONFLICT(coin_id, address) DO UPDATE SET
+                           label = excluded.label""",
+                    (coin_id, address[:200], (label or "")[:120], now),
+                )
+                self._commit()
+                if cursor.lastrowid:
+                    return int(cursor.lastrowid)
+                row = self.conn.execute(
+                    """SELECT id FROM wallets
+                       WHERE coin_id = ? AND address = ?""",
+                    (coin_id, address[:200]),
+                ).fetchone()
+            return int(row["id"]) if row else 0
+        except sqlite3.Error as exc:
+            logger.error("Error saving wallet: %s", exc)
+            return 0
+
+    def get_wallets(self, coin_id: Optional[int] = None) -> List[Dict]:
+        """Return saved wallets, newest first."""
+        with self._lock:
+            if coin_id:
+                rows = self.conn.execute(
+                    """SELECT w.*, c.name AS coin_name, c.ticker AS ticker
+                       FROM wallets w JOIN cryptocurrencies c ON c.id = w.coin_id
+                       WHERE w.coin_id = ? ORDER BY w.id DESC""",
+                    (coin_id,),
+                ).fetchall()
+            else:
+                rows = self.conn.execute(
+                    """SELECT w.*, c.name AS coin_name, c.ticker AS ticker
+                       FROM wallets w JOIN cryptocurrencies c ON c.id = w.coin_id
+                       ORDER BY w.id DESC"""
+                ).fetchall()
+        return [self._row_to_dict(row) for row in rows]
+
+    def delete_wallet(self, wallet_id: int) -> bool:
+        """Delete one saved wallet."""
+        with self._lock:
+            self.conn.execute("DELETE FROM wallets WHERE id = ?", (wallet_id,))
+            self._commit()
+        return True
+
+    # ------------------------------------------------------- sessions/rewards
+
+    def add_mining_session(self, coin_id: int, wallet_id: int,
+                           pool_domain: str, miner: str,
+                           threads: int) -> int:
+        """Record the start of a mining session."""
+        now = datetime.now().isoformat()
+        with self._lock:
+            cursor = self.conn.execute(
+                """INSERT INTO mining_sessions
+                       (coin_id, wallet_id, pool_domain, miner, threads,
+                        started_at, status)
+                   VALUES (?, ?, ?, ?, ?, ?, 'running')""",
+                (coin_id, int(wallet_id), (pool_domain or "")[:200],
+                 (miner or "")[:120], int(threads), now),
+            )
+            self._commit()
+        return int(cursor.lastrowid or 0)
+
+    def finish_mining_session(self, session_id: int, status: str) -> None:
+        """Mark a mining session as stopped."""
+        with self._lock:
+            self.conn.execute(
+                """UPDATE mining_sessions SET ended_at = ?, status = ?
+                   WHERE id = ?""",
+                (datetime.now().isoformat(), status[:40], int(session_id)),
+            )
+            self._commit()
+
+    def get_mining_sessions(self, limit: int = 20) -> List[Dict]:
+        """Return recent mining sessions."""
+        with self._lock:
+            rows = self.conn.execute(
+                """SELECT s.*, c.name AS coin_name, c.ticker AS ticker
+                   FROM mining_sessions s
+                   JOIN cryptocurrencies c ON c.id = s.coin_id
+                   ORDER BY s.id DESC LIMIT ?""",
+                (int(limit),),
+            ).fetchall()
+        return [self._row_to_dict(row) for row in rows]
+
+    def add_reward(self, wallet_id: int, coin_id: int, amount: float,
+                   note: str = "") -> int:
+        """Record a reward for a wallet."""
+        with self._lock:
+            cursor = self.conn.execute(
+                """INSERT INTO rewards
+                       (wallet_id, coin_id, amount, note, recorded_at)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (int(wallet_id), int(coin_id), float(amount),
+                 (note or "")[:200], datetime.now().isoformat()),
+            )
+            self._commit()
+        return int(cursor.lastrowid or 0)
+
+    def get_rewards(self, wallet_id: Optional[int] = None,
+                    limit: int = 50) -> List[Dict]:
+        """Return recorded rewards, newest first."""
+        with self._lock:
+            if wallet_id:
+                rows = self.conn.execute(
+                    """SELECT * FROM rewards WHERE wallet_id = ?
+                       ORDER BY id DESC LIMIT ?""",
+                    (int(wallet_id), int(limit)),
+                ).fetchall()
+            else:
+                rows = self.conn.execute(
+                    "SELECT * FROM rewards ORDER BY id DESC LIMIT ?",
+                    (int(limit),),
+                ).fetchall()
+        return [self._row_to_dict(row) for row in rows]
+
+    def get_reward_total(self, wallet_id: int) -> float:
+        """Return the recorded reward sum of one wallet."""
+        with self._lock:
+            row = self.conn.execute(
+                """SELECT COALESCE(SUM(amount), 0) AS total FROM rewards
+                   WHERE wallet_id = ?""",
+                (int(wallet_id),),
+            ).fetchone()
+        return float(row["total"]) if row else 0.0
+
+    # ------------------------------------------------------------ scan history
+
+    def add_scan_run(self, trigger: str, summary: Dict) -> int:
+        """Record one scan in the history table."""
+        now = datetime.now().isoformat()
+        with self._lock:
+            cursor = self.conn.execute(
+                """INSERT INTO scan_runs
+                       (started_at, finished_at, trigger, coins_new,
+                        coins_merged, failed_sources, cancelled)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (now, now, (trigger or "manual")[:20],
+                 int(summary.get("coins_new", 0)),
+                 int(summary.get("coins_merged", 0)),
+                 int(summary.get("failed_sources", 0)),
+                 1 if summary.get("cancelled") else 0),
+            )
+            self._commit()
+        return int(cursor.lastrowid or 0)
+
+    def get_scan_runs(self, limit: int = 10) -> List[Dict]:
+        """Return recent scan runs, newest first."""
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT * FROM scan_runs ORDER BY id DESC LIMIT ?",
+                (int(limit),),
+            ).fetchall()
+        return [self._row_to_dict(row) for row in rows]
 
     # --------------------------------------------------------------- settings
 

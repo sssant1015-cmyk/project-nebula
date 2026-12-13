@@ -6,3 +6,5 @@ nebula.db-shm
 nebula.db-wal
 nebula.log
 .freebuff/
+# Downloaded miner software is never part of the repository.
+miners/

@@ -122,6 +122,14 @@ class SettingsSection(QWidget):
         freq_layout.addStretch(1)
         layout.addWidget(freq_group)
 
+        # Scan history
+        history_group = QGroupBox("Scan History")
+        history_layout = QVBoxLayout(history_group)
+        self.history_label = QLabel("No scans recorded yet.")
+        self.history_label.setWordWrap(True)
+        history_layout.addWidget(self.history_label)
+        layout.addWidget(history_group)
+
         # Database information
         db_group = QGroupBox("Database Settings")
         db_layout = QVBoxLayout(db_group)
@@ -144,6 +152,28 @@ class SettingsSection(QWidget):
                 self.freq_combo.blockSignals(False)
             db_path = getattr(self.database, "path", "nebula.db")
             self.path_label.setText(f"Database: {db_path}")
+        self.refresh_history()
+
+    def refresh_history(self) -> None:
+        """Show the last few scan runs."""
+        if not self.database:
+            return
+        try:
+            runs = self.database.get_scan_runs(5)
+        except Exception as exc:  # noqa: BLE001
+            logger.error("Could not read scan history: %s", exc)
+            return
+        if not runs:
+            self.history_label.setText("No scans recorded yet.")
+            return
+        lines = []
+        for run in runs:
+            when = str(run.get("finished_at", ""))[:19].replace("T", " ")
+            lines.append(
+                f"{when}  {run.get('trigger')}  new {run.get('coins_new', 0)}  "
+                f"merged {run.get('coins_merged', 0)}  "
+                f"failed {run.get('failed_sources', 0)}")
+        self.history_label.setText("\n".join(lines))
 
     def _load_sources(self) -> None:
         """Load discovery sources from the database."""

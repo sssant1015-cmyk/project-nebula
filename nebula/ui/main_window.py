@@ -14,6 +14,7 @@ from ..database import NebulaDatabase
 from ..discovery_engine import DiscoveryEngine
 from .coin_explorer import CoinExplorerSection
 from .discover import DiscoverSection
+from .mining import MiningSection
 from .overview import OverviewSection
 from .research import ResearchSection
 from .settings import SettingsSection
@@ -67,12 +68,14 @@ class NebulaMainWindow(QMainWindow):
         self.discover = DiscoverSection(database)
         self.coin_explorer = CoinExplorerSection(database)
         self.research = ResearchSection(database)
+        self.mining = MiningSection(database)
         self.settings = SettingsSection(database)
 
         self.tabs.addTab(self.overview, "Overview")
         self.tabs.addTab(self.discover, "Discover")
         self.tabs.addTab(self.coin_explorer, "Coin Explorer")
         self.tabs.addTab(self.research, "Research")
+        self.tabs.addTab(self.mining, "Mining")
         self.tabs.addTab(self.settings, "Settings")
 
         self.status_bar = QStatusBar()
@@ -83,12 +86,13 @@ class NebulaMainWindow(QMainWindow):
         self.discover.coin_selected.connect(self._show_coin)
         self.coin_explorer.data_changed.connect(self._refresh_lists)
         self.research.data_changed.connect(self._refresh_lists)
-        self.settings.scan_requested.connect(self.start_scan)
+        self.mining.data_changed.connect(self._refresh_lists)
+        self.settings.scan_requested.connect(lambda: self.start_scan("manual"))
         self.settings.cancel_requested.connect(self.cancel_scan)
         self.settings.frequency_changed.connect(self._on_frequency_changed)
 
         self.scheduler = ScanScheduler(self)
-        self.scheduler.triggered.connect(self.start_scan)
+        self.scheduler.triggered.connect(lambda: self.start_scan("scheduled"))
         if self.database:
             self.scheduler.configure(
                 self.database.get_setting("scan_frequency", "manual")
@@ -103,6 +107,7 @@ class NebulaMainWindow(QMainWindow):
         self.overview.refresh()
         self.discover.refresh()
         self.research.refresh()
+        self.mining.refresh()
         self.settings.refresh()
 
     def _refresh_lists(self) -> None:
@@ -110,7 +115,7 @@ class NebulaMainWindow(QMainWindow):
         self.overview.refresh()
         self.discover.refresh()
 
-    def start_scan(self) -> None:
+    def start_scan(self, trigger: str = "manual") -> None:
         """Start a background discovery scan."""
         if self.engine is None:
             self.status_bar.showMessage("Discovery engine is not ready.")
@@ -118,6 +123,7 @@ class NebulaMainWindow(QMainWindow):
         if self.worker is not None and self.worker.isRunning():
             self.status_bar.showMessage("A scan is already running.")
             return
+        self._scan_trigger = trigger
 
         self.worker = DiscoveryWorker(self.engine, self)
         self.worker.progress.connect(self._on_progress)
@@ -157,6 +163,12 @@ class NebulaMainWindow(QMainWindow):
             )
 
     def _on_summary(self, summary: dict) -> None:
+        if self.database:
+            try:
+                self.database.add_scan_run(
+                    getattr(self, "_scan_trigger", "manual"), summary)
+            except Exception:  # noqa: BLE001 - history must not break the UI
+                logger.exception("Could not record the scan run")
         self.refresh_all()
         if summary.get("cancelled"):
             message = "Scan cancelled."
@@ -183,6 +195,7 @@ class NebulaMainWindow(QMainWindow):
     def _show_coin(self, coin: dict) -> None:
         self.coin_explorer.database = self.database
         self.coin_explorer.set_coin(coin)
+        self.mining.set_coin(coin)
         self.tabs.setCurrentWidget(self.coin_explorer)
 
     # ------------------------------------------------------------------ close
@@ -191,6 +204,7 @@ class NebulaMainWindow(QMainWindow):
         """Stop background work before closing."""
         try:
             self.scheduler.stop()
+            self.mining.stop_mining()
             if self.worker is not None and self.worker.isRunning():
                 self.worker.cancel()
                 self.worker.wait(3000)

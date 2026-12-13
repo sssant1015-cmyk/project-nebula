@@ -1,0 +1,95 @@
+# Project Nebula
+
+A Windows desktop app that finds CPU-mineable cryptocurrencies from free
+public sources, checks what it found, and helps plan a mining session.
+
+Python, PySide6, SQLite. No paid API is used. A miner is downloaded only from
+its own official GitHub release, and only after you agree to it.
+
+## What it does
+
+| Area | Function |
+| --- | --- |
+| Discover | Scans CoinGecko, CoinPaprika and GitHub. Stores one row per project and merges repeats. |
+| Details | Fetches description, algorithm, links and start date from CoinGecko and CoinPaprika. |
+| Verify | Compares algorithm and consensus across sources. Checks website, GitHub and explorer links. |
+| CPU fit | Compares your real CPU, threads and memory with each algorithm's memory need. |
+| Pools | Downloads a free pool directory (1,168 pools) and matches pools by ticker **and** coin name. |
+| Mining | Builds a miner command, shows it, and runs a miner you installed after you confirm. |
+| Wallets | Stores public wallet addresses and a reward ledger. |
+| Profit | Estimates coins per day, revenue, power cost and profit from numbers you enter. |
+| Schedule | Runs scans on a timer and keeps a scan history. |
+
+## Install
+
+Requires Windows 10 or 11 and Python 3.11 or newer.
+
+```bat
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+## Run
+
+```bat
+python -m nebula.main
+```
+
+The first scan takes a few seconds and fills `nebula.db` with about 25,000
+coins. The database and log are ignored by git.
+
+## Test
+
+```bat
+python -m pytest -q
+```
+
+## Build a Windows program
+
+Install PyInstaller, then use the included spec file:
+
+```bat
+pip install pyinstaller
+pyinstaller Nebula.spec
+```
+
+The program appears in `dist\Nebula\Nebula.exe`. The `.spec` file includes the
+theme asset.
+
+## Screens
+
+* **Overview** – totals, recent discoveries, last scan.
+* **Discover** – search and filter every stored coin.
+* **Coin Explorer** – one coin, with intelligence, verification, CPU fit and
+  pools, plus buttons to fetch and check.
+* **Research** – coverage counts and batch jobs.
+* **Mining** – plan, wallets, rewards and the profit estimate.
+* **Settings** – sources, scan controls, frequency, scan history.
+
+## Free sources
+
+* CoinGecko `coins/list` and `coins/{id}`
+* CoinPaprika `coins` and `coins/{id}`
+* GitHub repository search
+* Mining Scan pool and coin exports (no key)
+
+Optional keyed sources are built in but off: CryptoCompare, CoinMarketCap,
+CoinLib. Set `CRYPTOCOMPARE_API_KEY`, `CMC_API_KEY` or `COINLIB_API_KEY` to use
+them.
+
+## Safety and limits
+
+* The app never runs code from a coin repository. It can download a miner
+  only from that project's official GitHub release, and it checks the SHA256
+  checksum when one is published. You can also install a miner yourself.
+* Only public wallet addresses are stored. Never enter a seed phrase.
+* Starting a miner asks for confirmation and shows the exact command. Mining
+  uses electricity and can cost money.
+* The CPU result is a fit check, not a hash rate test.
+* Pool data is third party and can be stale.
+* Profit is an estimate. Luck, difficulty and pool luck change the real result.
+
+## Notes
+
+Design decisions and limits are in `ARCHITECTURE.md`.

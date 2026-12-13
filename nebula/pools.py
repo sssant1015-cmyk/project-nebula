@@ -19,6 +19,7 @@ from .config import APP_VERSION
 logger = logging.getLogger(__name__)
 
 POOLS_URL = "https://mining-scan.com/api/export/pools"
+COINS_URL = "https://mining-scan.com/api/export/coins"
 
 ProgressCallback = Callable[[Dict[str, Any]], None]
 
@@ -114,6 +115,39 @@ def parse_pools(payload: Any) -> List[Dict[str, Any]]:
     return pools
 
 
+def parse_coin_directory(payload: Any) -> List[Dict[str, Any]]:
+    """Turn the Mining Scan coin export into network rows.
+
+    The network hash rate is used by the profitability estimate.
+    """
+    from .classification import normalize_name_key
+
+    data = payload.get("data") if isinstance(payload, dict) else payload
+    if not isinstance(data, list):
+        raise ValueError("Coin export has no data list")
+    rows: List[Dict[str, Any]] = []
+    for row in data:
+        if not isinstance(row, dict):
+            continue
+        symbol = str(row.get("symbol") or "").strip().upper()[:20]
+        name = str(row.get("coin_name") or "").strip()[:120]
+        key = normalize_name_key(name)
+        if not symbol or not key:
+            continue
+        network = row.get("network")
+        if not isinstance(network, dict):
+            network = {}
+        rows.append({
+            "symbol": symbol,
+            "name": name,
+            "name_key": key,
+            "algorithm": str(row.get("algorithm") or "")[:80],
+            "hashrate": _number(network.get("hashrate")),
+            "unit": str(network.get("hashrate_unit") or "")[:20],
+        })
+    return rows
+
+
 class PoolEngine:
     """Download the pool directory and store it for coin lookups."""
 
@@ -160,6 +194,14 @@ class PoolEngine:
             if payload is None:
                 raise RuntimeError(f"Pool directory download failed: {last_error}")
 
+            networks: List[Dict[str, Any]] = []
+            try:
+                coins_response = await client.get(COINS_URL)
+                if coins_response.status_code < 400:
+                    networks = parse_coin_directory(coins_response.json())
+            except Exception as exc:  # noqa: BLE001 - network figures are optional
+                logger.warning("Coin network download failed: %s", exc)
+
         if cancel_event is not None and cancel_event.is_set():
             summary["cancelled"] = True
             return summary
@@ -171,6 +213,8 @@ class PoolEngine:
         summary["named_refs"] = len({(ref["symbol"], ref["name"])
                                      for pool in pools
                                      for ref in pool.get("coin_refs", [])})
+        summary["networks"] = (self.database.replace_coin_networks(networks)
+                               if networks else 0)
         if progress is not None:
             progress({"phase": "complete", "source": "pools",
                       "summary": summary})

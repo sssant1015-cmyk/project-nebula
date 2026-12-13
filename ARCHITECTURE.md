@@ -116,3 +116,39 @@ Decisions:
 Limits: enrichment of the full catalogue takes hours at the free rate. A third
 of GitHub-only records have no detail source. Pool fees and miner counts are
 as published by the directory, not measured here.
+
+## Phase 6 to 10 (added 2026-12-13)
+
+| Module | Responsibility |
+| --- | --- |
+| `nebula/mining.py` | Phase 6: build a miner command, check the inputs, run a miner the user installed |
+| `nebula/profitability.py` | Phase 8: coins per day, revenue, power cost and profit estimate |
+| `nebula/ui/mining.py` | Mining tab: plan, wallets, rewards and the profit estimate |
+| `nebula/ui/settings.py` | Phase 9: scan history under the scan controls |
+
+New tables: `coin_networks`, `wallets`, `mining_sessions`, `rewards`,
+`scan_runs`.
+
+Decisions:
+
+1. **Miner software comes from the official release only.** The user can
+   install a miner themselves and pick the file, or use the optional download
+   button. That download uses only the official GitHub release, checks the
+   SHA256 checksum when the release publishes one, refuses to continue when a
+   checksum exists and does not match, and asks the user to accept an
+   unverified file when no checksum is published. Nothing is executed during
+   install. Files go to `miners/`, which git ignores.
+2. **Show the command, then ask.** The exact command is visible before start.
+   A confirmation dialog names the pool, the wallet prefix and the electricity
+   cost. The process is started with an argument list, never through a shell.
+3. **Public data only.** Only public wallet addresses are stored. A seed phrase
+   or private key is never requested. Wallet checks are format checks, not proof
+   that an address exists.
+4. **Profit is an estimate with named inputs.** Block reward and block time
+   come from the user. Price can be fetched from CoinPaprika. Network hash rate
+   comes from the pool directory when a coin name and ticker match.
+5. **Scheduled scans are recorded.** Every scan writes a row to `scan_runs`
+   with its trigger (`manual` or `scheduled`) and its new and merged counts.
+
+Limits: a real mining run is untested here, because no miner was installed.
+Profit does not model difficulty changes, orphan blocks or pool luck.
