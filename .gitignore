@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+nebula.db
+nebula.db-shm
+nebula.db-wal
+nebula.log
+.freebuff/
