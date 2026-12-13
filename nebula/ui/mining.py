@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFileDialog,
 from ..background import TaskWorker
 from ..database import NebulaDatabase
 from ..miner_install import MINER_RELEASES, MinerInstaller
-from ..mining import (MINER_LABELS, MiningPlan, MiningRunner,
+from ..mining import (MINER_LABELS, MiningPlan, MiningRunner, resolve_pool_host,
                       short_wallet, validate_wallet)
 from ..profitability import ProfitInputs, estimate, fetch_price, unit_multiplier
 from .theme import HudButton
@@ -42,6 +42,9 @@ class MiningSection(QWidget):
         self._session_id = 0
         self._log_index = 0
         self._price_worker: Optional[TaskWorker] = None
+        self._check_worker: Optional[TaskWorker] = None
+        self._pool_hosts: Dict[tuple, str] = {}
+        self._start_after_check = False
         self._init_ui()
         self._log_timer = QTimer(self)
         self._log_timer.setInterval(700)
@@ -143,6 +146,8 @@ class MiningSection(QWidget):
         buttons = QHBoxLayout()
         self.build_button = HudButton("Show command")
         self.build_button.clicked.connect(self._build_command)
+        self.check_button = HudButton("Check pool")
+        self.check_button.clicked.connect(self._check_pool)
         self.start_button = HudButton("Start mining")
         self.start_button.setProperty("accent", True)
         self.start_button.clicked.connect(self._start_mining)
@@ -150,6 +155,7 @@ class MiningSection(QWidget):
         self.stop_button.setEnabled(False)
         self.stop_button.clicked.connect(self._stop_mining)
         buttons.addWidget(self.build_button)
+        buttons.addWidget(self.check_button)
         buttons.addWidget(self.start_button)
         buttons.addWidget(self.stop_button)
         buttons.addStretch(1)
@@ -283,6 +289,7 @@ class MiningSection(QWidget):
         coin = self.current_coin()
         self.pool_combo.clear()
         self.wallet_combo.clear()
+        self._pool_hosts.clear()
         if not coin or not self.database:
             return
         for pool in self.database.get_pools_for_ticker(
@@ -419,7 +426,65 @@ class MiningSection(QWidget):
         self.plan_status.setText(f"Download failed: {message}")
 
     def _selected_pool_domain(self) -> str:
-        return str(self.pool_combo.currentData() or "")
+        """Return the pool host to use. A checked host wins."""
+        domain = str(self.pool_combo.currentData() or "")
+        port = self.port_edit.text().strip()
+        return self._pool_hosts.get((domain, port), domain)
+
+    def _pool_answers(self) -> None:
+        """Check the pool link, then start the miner if it was pending."""
+        domain = str(self.pool_combo.currentData() or "")
+        port = self.port_edit.text().strip()
+        if not domain or not port.isdigit():
+            self.plan_status.setText("Pick a pool and enter its port first.")
+            self._start_after_check = False
+            return
+        self.check_button.setEnabled(False)
+        self.plan_status.setText(f"Checking {domain}:{port}...")
+
+        def task(progress, cancel):
+            return {"domain": domain, "port": port,
+                    "answer": resolve_pool_host(domain, port)}
+
+        worker = TaskWorker(task, self)
+        worker.completed.connect(self._pool_checked)
+        worker.failed.connect(self._pool_check_failed)
+        worker.finished.connect(lambda: self.check_button.setEnabled(True))
+        worker.finished.connect(lambda: worker.deleteLater())
+        self._check_worker = worker
+        worker.start()
+
+    def _check_pool(self) -> None:
+        self._start_after_check = False
+        self._pool_answers()
+
+    def _pool_checked(self, result: Dict) -> None:
+        domain = result.get("domain", "")
+        port = result.get("port", "")
+        answer = result.get("answer") or ""
+        pending, self._start_after_check = self._start_after_check, False
+        if answer:
+            self._pool_hosts[(domain, port)] = answer
+        self._build_command()
+        if not answer:
+            text = (f"No answer from {domain}:{port} or pool.{domain}:{port}. "
+                    "Check the pool page for the right host and port.")
+            self.plan_status.setText(text)
+            if pending:
+                QMessageBox.warning(self, "Pool", text)
+            return
+        if answer == domain:
+            text = f"The pool answers at {answer}:{port}."
+        else:
+            text = (f"The pool answers at {answer}:{port}. "
+                    f"Nebula uses that name instead of {domain}.")
+        self.plan_status.setText(text)
+        if pending:
+            self._run_plan()
+
+    def _pool_check_failed(self, message: str) -> None:
+        self._start_after_check = False
+        self.plan_status.setText(f"Pool check failed: {message}")
 
     def _plan(self) -> MiningPlan:
         coin = self.current_coin() or {}
@@ -462,6 +527,17 @@ class MiningSection(QWidget):
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         if answer != QMessageBox.Yes:
             return
+        key = (str(self.pool_combo.currentData() or ""),
+               self.port_edit.text().strip())
+        if key not in self._pool_hosts:
+            self._start_after_check = True
+            self._pool_answers()
+            return
+        self._run_plan()
+
+    def _run_plan(self) -> None:
+        """Start the miner with the current plan."""
+        plan = self._plan()
         try:
             self._runner.start(plan)
         except Exception as exc:  # noqa: BLE001

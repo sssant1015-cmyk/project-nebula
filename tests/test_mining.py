@@ -5,7 +5,9 @@ import os
 import pytest
 
 from nebula.database import NebulaDatabase
-from nebula.mining import MiningPlan, MiningRunner, short_wallet, validate_wallet
+from nebula.mining import (MiningPlan, MiningRunner, pool_answers,
+                           pool_host_candidates, resolve_pool_host,
+                           short_wallet, validate_wallet)
 from nebula.models import Cryptocurrency
 from nebula.pools import parse_coin_directory
 from nebula.profitability import ProfitInputs, estimate, unit_multiplier
@@ -36,6 +38,32 @@ def test_short_wallet_hides_the_middle():
     text = short_wallet(VALID_XMR)
     assert text.startswith(VALID_XMR[:8])
     assert "..." in text
+
+
+# ------------------------------------------------------------------- pools
+
+def test_pool_host_candidates_try_the_pool_subdomain():
+    assert pool_host_candidates("xmr.pw") == ["xmr.pw", "pool.xmr.pw"]
+    assert pool_host_candidates("pool.supportxmr.com") == ["pool.supportxmr.com"]
+    assert pool_host_candidates("  ") == []
+
+
+def test_pool_answers_is_false_for_a_bad_port():
+    assert not pool_answers("xmr.pw", "not a port")
+    assert not pool_answers("xmr.pw", "")
+
+
+def test_resolve_pool_host_returns_the_name_that_answers(monkeypatch):
+    tried = []
+
+    def fake(host, port, timeout=4.0):
+        tried.append((host, port))
+        return host == "pool.xmr.pw"
+
+    monkeypatch.setattr("nebula.mining.pool_answers", fake)
+    assert resolve_pool_host("xmr.pw", "4242") == "pool.xmr.pw"
+    assert tried[0] == ("xmr.pw", "4242")
+    assert resolve_pool_host("nowhere.example", "1") == ""
 
 
 # -------------------------------------------------------------------- plans

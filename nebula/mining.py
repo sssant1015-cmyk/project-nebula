@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import os
+import socket
 import subprocess
 import threading
 from dataclasses import dataclass, field
@@ -43,6 +44,51 @@ MINER_LABELS = {
     "xmrig": "XMRig",
     "cpuminer-opt": "cpuminer-opt",
 }
+
+
+POOL_HOST_PREFIX = "pool."
+
+
+def pool_host_candidates(host: str) -> List[str]:
+    """Return the host names to try for a pool website domain.
+
+    The pool directory lists websites, such as xmr.pw, and not always the
+    Stratum host, such as pool.xmr.pw. Try the given name first, then the
+    pool.* form.
+    """
+    text = (host or "").strip()
+    if not text:
+        return []
+    names = [text]
+    if not text.lower().startswith(POOL_HOST_PREFIX):
+        names.append(POOL_HOST_PREFIX + text)
+    return names
+
+
+def pool_answers(host: str, port: str, timeout: float = 4.0) -> bool:
+    """Return True when a TCP connection to the pool host works."""
+    try:
+        number = int(str(port).strip())
+    except (TypeError, ValueError):
+        return False
+    try:
+        with socket.create_connection((host, number), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def resolve_pool_host(host: str, port: str, timeout: float = 4.0) -> str:
+    """Return the first pool host name that accepts a connection.
+
+    Return an empty string when no name answers. A website domain on a
+    Stratum port often gives no answer, because the pool uses a different
+    host name for mining.
+    """
+    for name in pool_host_candidates(host):
+        if pool_answers(name, port, timeout):
+            return name
+    return ""
 
 
 def algorithm_key(algorithm: Optional[str]) -> str:
