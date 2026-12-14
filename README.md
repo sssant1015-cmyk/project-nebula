@@ -22,7 +22,10 @@ its own official GitHub release, and only after you agree to it.
 
 ## Install
 
-Requires Windows 10 or 11 and Python 3.11 or newer.
+To use the program without Python, run `NebulaSetup-1.0.0.exe`. See
+"Make an installer" below.
+
+To run from source, you need Windows 10 or 11 and Python 3.11 or newer.
 
 ```bat
 python -m venv .venv
@@ -59,6 +62,22 @@ The program appears in `dist\Nebula\Nebula.exe`, about 126 MB. Copy the whole
 `nebula.log` and downloaded miners next to `Nebula.exe`, so it works from any
 start folder. The `.spec` file includes the theme asset. It leaves pandas out
 of the build, so the analytics code uses its pure-Python fallback.
+
+## Make an installer
+
+Install Inno Setup 6, build the program with the step above, then compile the
+script:
+
+```bat
+"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\nebula.iss
+```
+
+The result is `dist\NebulaSetup-1.0.0.exe`, about 40 MB. It installs the
+program for the current user in `%LOCALAPPDATA%\Programs\Nebula`. It needs no
+administrator rights. It adds a Start menu entry and an optional desktop
+shortcut. It leaves out `nebula.db`, `nebula.log` and the `miners` folder from
+the build folder. The app makes a new database on the first start. The
+uninstaller removes the program, its database and its log.
 
 ## Screens
 
