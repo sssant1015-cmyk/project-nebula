@@ -7,7 +7,8 @@ import pytest
 from nebula.database import NebulaDatabase
 from nebula.mining import (MiningPlan, MiningRunner, pool_answers,
                            pool_host_candidates, resolve_pool_host,
-                           short_wallet, validate_wallet)
+                           short_wallet, split_pool_scheme,
+                           validate_wallet)
 from nebula.models import Cryptocurrency
 from nebula.pools import parse_coin_directory
 from nebula.profitability import ProfitInputs, estimate, unit_multiplier
@@ -51,6 +52,37 @@ def test_pool_host_candidates_try_the_pool_subdomain():
 def test_pool_answers_is_false_for_a_bad_port():
     assert not pool_answers("xmr.pw", "not a port")
     assert not pool_answers("xmr.pw", "")
+
+
+def test_pool_scheme_is_split_from_the_host():
+    assert split_pool_scheme("stratum+ssl://na.rplant.xyz") == (
+        "stratum+ssl://", "na.rplant.xyz")
+    assert split_pool_scheme(" na.rplant.xyz ") == ("", "na.rplant.xyz")
+
+
+def test_resolve_pool_host_keeps_a_tls_scheme(monkeypatch):
+    def fake(host, port, timeout=4.0):
+        return host == "na.rplant.xyz"
+
+    monkeypatch.setattr("nebula.mining.pool_answers", fake)
+    assert resolve_pool_host("stratum+ssl://na.rplant.xyz", "17082") == (
+        "stratum+ssl://na.rplant.xyz")
+
+
+def test_srbminer_uses_a_tls_pool_address():
+    plan = _plan(miner="srbminer", algorithm="GhostRider", ticker="BBC",
+                 coin_name="Babacoin", wallet="B" + "a" * 33,
+                 pool_host="stratum+ssl://na.rplant.xyz", pool_port="17082")
+    assert "stratum+ssl://na.rplant.xyz:17082" in plan.command()
+    assert plan.problems() == []
+
+
+def test_cpuminer_keeps_one_tcp_scheme():
+    plan = _plan(miner="cpuminer-opt", algorithm="Yescrypt",
+                 pool_host="stratum+tcp://eu.rplant.xyz", pool_port="7082")
+    assert "stratum+tcp://eu.rplant.xyz:7082" in plan.command()
+    assert "stratum+tcp://stratum+tcp://" not in plan.command()
+    assert plan.problems() == []
 
 
 def test_resolve_pool_host_returns_the_name_that_answers(monkeypatch):

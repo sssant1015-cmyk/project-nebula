@@ -26,6 +26,7 @@ from ..config import CPU_FRIENDLY_ALGORITHMS
 from ..database import NebulaDatabase
 from ..miner_install import MINER_RELEASES, MinerInstaller
 from ..mining import (MINER_LABELS, MiningPlan, MiningRunner, resolve_pool_host,
+                      split_pool_scheme,
                       short_wallet, validate_wallet)
 from ..profitability import ProfitInputs, estimate, fetch_price, unit_multiplier
 from .theme import HudButton
@@ -202,6 +203,11 @@ class MiningSection(QWidget):
         form.addRow("Coin:", coin_row)
 
         self.pool_combo = QComboBox()
+        self.pool_combo.setEditable(True)
+        self.pool_combo.setInsertPolicy(QComboBox.NoInsert)
+        self.pool_combo.lineEdit().setPlaceholderText(
+            "Pool host, for example na.rplant.xyz")
+        self.pool_combo.editTextChanged.connect(lambda _text: self._build_command())
         form.addRow("Pool:", self.pool_combo)
 
         self.port_edit = QLineEdit()
@@ -597,15 +603,28 @@ class MiningSection(QWidget):
     def _download_failed(self, message: str) -> None:
         self.plan_status.setText(f"Download failed: {message}")
 
+    def _pool_entry(self) -> str:
+        """Return the pool host from the list, or the one the user typed.
+
+        The box is editable, because a pool website and its mining host are
+        often different names. A typed name always wins over the list.
+        """
+        index = self.pool_combo.currentIndex()
+        data = str(self.pool_combo.currentData() or "")
+        text = self.pool_combo.currentText().strip()
+        if data and index >= 0 and text == self.pool_combo.itemText(index):
+            return data
+        return text
+
     def _selected_pool_domain(self) -> str:
         """Return the pool host to use. A checked host wins."""
-        domain = str(self.pool_combo.currentData() or "")
+        domain = self._pool_entry()
         port = self.port_edit.text().strip()
         return self._pool_hosts.get((domain, port), domain)
 
     def _pool_answers(self) -> None:
         """Check the pool link, then start the miner if it was pending."""
-        domain = str(self.pool_combo.currentData() or "")
+        domain = self._pool_entry()
         port = self.port_edit.text().strip()
         if not domain or not port.isdigit():
             self.plan_status.setText("Pick a pool and enter its port first.")
@@ -639,8 +658,10 @@ class MiningSection(QWidget):
             self._pool_hosts[(domain, port)] = answer
         self._build_command()
         if not answer:
-            text = (f"No answer from {domain}:{port} or pool.{domain}:{port}. "
-                    "Check the pool page for the right host and port.")
+            scheme, bare = split_pool_scheme(domain)
+            text = (f"No answer from {bare}:{port}. "
+                    "Check the pool page for the right host and port. "
+                    "A TLS port needs stratum+ssl:// in front of the host.")
             self.plan_status.setText(text)
             if pending:
                 QMessageBox.warning(self, "Pool", text)

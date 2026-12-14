@@ -55,6 +55,28 @@ MINER_LABELS = {
 
 POOL_HOST_PREFIX = "pool."
 
+# Scheme that a user can put in front of a pool host. A TLS port, such as
+# 17082 on rplant, needs an ssl scheme, or the miner speaks plain TCP to it.
+POOL_SCHEMES = (
+    "stratum+tcp://",
+    "stratum+ssl://",
+    "stratum+tcps://",
+    "stratum://",
+    "ssl://",
+    "tls://",
+    "tcp://",
+)
+
+
+def split_pool_scheme(host: str) -> tuple[str, str]:
+    """Split a pool address into its scheme and its bare host name."""
+    text = (host or "").strip()
+    lowered = text.lower()
+    for scheme in POOL_SCHEMES:
+        if lowered.startswith(scheme):
+            return scheme, text[len(scheme):].strip()
+    return "", text
+
 
 def pool_host_candidates(host: str) -> List[str]:
     """Return the host names to try for a pool website domain.
@@ -90,11 +112,13 @@ def resolve_pool_host(host: str, port: str, timeout: float = 4.0) -> str:
 
     Return an empty string when no name answers. A website domain on a
     Stratum port often gives no answer, because the pool uses a different
-    host name for mining.
+    host name for mining. A scheme in front of the host is kept in the
+    result, so a TLS pool address stays a TLS pool address.
     """
-    for name in pool_host_candidates(host):
+    scheme, bare = split_pool_scheme(host)
+    for name in pool_host_candidates(bare):
         if pool_answers(name, port, timeout):
-            return name
+            return scheme + name
     return ""
 
 
@@ -177,8 +201,10 @@ class MiningPlan:
                 f"{self.algorithm}.")
         if not self.pool_host:
             problems.append("Enter the pool host, for example pool.example.")
-        elif " " in self.pool_host or "://" in self.pool_host:
-            problems.append("Enter the pool host without a scheme or spaces.")
+        elif " " in self.pool_host or "://" in split_pool_scheme(self.pool_host)[1]:
+            problems.append(
+                "Enter one pool host without spaces, for example "
+                "na.rplant.xyz. Put stratum+ssl:// in front only for a TLS port.")
         if not self.pool_port.isdigit():
             problems.append("Enter the pool port as a number.")
         wallet_problem = self.wallet_problem()
@@ -196,9 +222,17 @@ class MiningPlan:
             problems.append("The extra arguments have an unmatched quote.")
         return problems
 
+    def pool_scheme(self) -> str:
+        """Return the scheme the user typed, or an empty string."""
+        return split_pool_scheme(self.pool_host)[0]
+
+    def pool_name(self) -> str:
+        """Return the pool host name without its scheme."""
+        return split_pool_scheme(self.pool_host)[1]
+
     def pool_url(self) -> str:
-        """Return the stratum pool address."""
-        return f"{self.pool_host}:{self.pool_port}"
+        """Return the stratum pool address, with the user's scheme."""
+        return f"{self.pool_scheme()}{self.pool_name()}:{self.pool_port}"
 
     def arguments(self) -> List[str]:
         """Return the arguments. The user's edits win over the plan."""
@@ -249,7 +283,8 @@ class MiningPlan:
             ]
         return [
             "-a", self.algorithm_flag(),
-            "-o", f"stratum+tcp://{self.pool_url()}",
+            "-o", self.pool_url() if self.pool_scheme()
+            else f"stratum+tcp://{self.pool_url()}",
             "-u", self.wallet,
             "-p", self.worker or "nebula",
             "-t", str(int(self.threads)),
