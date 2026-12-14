@@ -90,7 +90,7 @@ class CoinExplorerSection(QWidget):
                 value.setFrameShape(QFrame.NoFrame)
                 value.setStyleSheet(
                     "QTextEdit { background: transparent; border: none; "
-                    "color: #0a1a2a; font-size: 13px; }")
+                    "font-size: 13px; }")
                 value.setFixedHeight(58)
             else:
                 value = QLabel("N/A")
@@ -144,7 +144,7 @@ class CoinExplorerSection(QWidget):
         text.setFrameShape(QFrame.NoFrame)
         text.setStyleSheet(
             "QTextEdit { background: transparent; border: none; "
-            "color: #0a1a2a; font-size: 13px; }")
+            "font-size: 13px; }")
         text.setMinimumHeight(120)
         box.setMinimumHeight(160)
         box_layout.addWidget(text)

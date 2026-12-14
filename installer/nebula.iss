@@ -2,13 +2,13 @@
 ; Build the app first:  python -m PyInstaller --noconfirm Nebula.spec
 ; Then build this installer:
 ;   "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\nebula.iss
-; The result is dist\NebulaSetup-1.0.0.exe
+; The result is dist\NebulaSetup-1.1.0.exe
 ;
 ; The app writes nebula.db and nebula.log next to Nebula.exe, so the
 ; installer uses a per-user folder. No administrator rights are needed.
 
 #define AppName "Project Nebula"
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 #define AppExe "Nebula.exe"
 #define AppURL "https://github.com/sssant1015-cmyk/project-nebula"
 
@@ -18,6 +18,7 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher=Anthony
+SetupIconFile=..\nebula\ui\assets\nebula.ico
 AppPublisherURL={#AppURL}
 AppSupportURL={#AppURL}
 DefaultDirName={localappdata}\Programs\Nebula

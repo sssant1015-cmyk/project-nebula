@@ -1,7 +1,10 @@
 # Project Nebula
 
+![Project Nebula](nebula/ui/assets/nebula.png)
+
 A Windows desktop app that finds CPU-mineable cryptocurrencies from free
-public sources, checks what it found, and helps plan a mining session.
+public sources, checks what it found, and helps plan and run a mining session.
+Version 1.1.0 adds a 3D mining command center and a proper Windows installer.
 
 Python, PySide6, SQLite. No paid API is used. A miner is downloaded only from
 its own official GitHub release, and only after you agree to it.
@@ -20,9 +23,27 @@ its own official GitHub release, and only after you agree to it.
 | Profit | Estimates coins per day, revenue, power cost and profit from numbers you enter. |
 | Schedule | Runs scans on a timer and keeps a scan history. |
 
+## Download
+
+Both files are on the GitHub Releases page:
+
+* `NebulaSetup-1.1.0.exe` – the installer. It installs for the current user
+  and needs no administrator rights. It adds a Start menu entry and an
+  optional desktop shortcut. The uninstaller removes the program, its database
+  and its log.
+* `Nebula-1.1.0-portable-win64.zip` – unpack it anywhere and run `Nebula.exe`.
+  The program keeps its database, log and miners in its own folder, so the
+  folder can be copied or moved.
+
+System requirements: Windows 10 or Windows 11, 64-bit. No Python and no other
+software is needed. The dashboard reads CPU and RAM use from Windows. A miner
+program is still needed to mine: the Mining page can download the official
+release of XMRig, cpuminer-opt or SRBMiner-Multi, or you can point it at a
+miner you installed.
+
 ## Install
 
-To use the program without Python, run `NebulaSetup-1.0.0.exe`. See
+To use the program without Python, run `NebulaSetup-1.1.0.exe`. See
 "Make an installer" below.
 
 To run from source, you need Windows 10 or 11 and Python 3.11 or newer.
@@ -72,7 +93,7 @@ script:
 "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\nebula.iss
 ```
 
-The result is `dist\NebulaSetup-1.0.0.exe`, about 40 MB. It installs the
+The result is `dist\NebulaSetup-1.1.0.exe`, about 40 MB. It installs the
 program for the current user in `%LOCALAPPDATA%\Programs\Nebula`. It needs no
 administrator rights. It adds a Start menu entry and an optional desktop
 shortcut. It leaves out `nebula.db`, `nebula.log` and the `miners` folder from
@@ -81,6 +102,11 @@ uninstaller removes the program, its database and its log.
 
 ## Screens
 
+* **Command Center** – the start page: a 3D dashboard with live hash rate,
+  accepted and rejected shares, the profit estimate, CPU and RAM use, uptime,
+  the wallet and pool of the plan, the available algorithms and the mining
+  history. Both 3D scenes turn faster as the hash rate rises. Drag a scene to
+  turn it; use the wheel to zoom.
 * **Overview** – totals, recent discoveries, last scan.
 * **Discover** – search and filter every stored coin.
 * **Coin Explorer** – one coin, with intelligence, verification, CPU fit and

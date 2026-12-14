@@ -24,6 +24,7 @@ from ..background import TaskWorker
 from ..classification import display_algorithm
 from ..config import CPU_FRIENDLY_ALGORITHMS
 from ..database import NebulaDatabase
+from ..metrics import summarize_output
 from ..miner_install import MINER_RELEASES, MinerInstaller
 from ..mining import (MINER_LABELS, MiningPlan, MiningRunner, resolve_pool_host,
                       split_pool_scheme,
@@ -933,6 +934,57 @@ class MiningSection(QWidget):
     def is_mining(self) -> bool:
         """Return True while the miner runs."""
         return self._runner.is_running
+
+    def live_stats(self) -> Dict:
+        """Return the live numbers the command center shows.
+
+        The speed and the share counts are read from the miner output that
+        Nebula already collects. The rest comes from the saved plan.
+        """
+        runner = self._runner
+        stats = summarize_output(runner.lines())
+        coin = self.current_coin() or {}
+        stats.update({
+            "running": runner.is_running,
+            "uptime": runner.uptime_seconds(),
+            "miner": self.miner_combo.currentData(),
+            "threads": self.threads_spin.value(),
+            "coin": coin,
+            "wallet": self.wallet_combo.currentData() or "",
+            "pool": self._pool_display(),
+            "profit": self.profit_snapshot(),
+        })
+        return stats
+
+    def _pool_display(self) -> str:
+        """Return the pool and port of the plan, or an empty string."""
+        host = self._selected_pool_domain()
+        port = self.port_edit.text().strip()
+        if not host:
+            return ""
+        return f"{host}:{port}" if port else host
+
+    def profit_snapshot(self) -> Dict:
+        """Estimate profit from the console inputs and the live hash rate."""
+        live = float(summarize_output(self._runner.lines()).get("hashrate")
+                     or 0.0)
+        hashrate = (live if live > 0 and self._runner.is_running
+                    else self.hashrate_spin.value())
+        inputs = ProfitInputs(
+            hashrate_hs=hashrate,
+            network_hashrate_hs=self.network_spin.value(),
+            block_reward=self.reward_spin.value(),
+            block_time_seconds=self.blocktime_spin.value(),
+            price_usd=self.price_spin.value(),
+            pool_fee_percent=self.fee_spin.value(),
+            power_watts=self.power_spin.value(),
+            power_cost_per_kwh=self.cost_spin.value(),
+        )
+        try:
+            return estimate(inputs)
+        except Exception as error:  # noqa: BLE001 - the dashboard must work
+            logger.error("Could not estimate profit: %s", error)
+            return {}
 
     def stop_mining(self) -> None:
         """Stop the miner without asking. Used when the window closes."""

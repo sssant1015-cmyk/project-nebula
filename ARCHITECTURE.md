@@ -84,7 +84,7 @@ from discovered repositories.
 | `nebula/cpu.py` | Phase 4: detect this computer and judge whether a coin's algorithm fits it |
 | `nebula/pools.py` | Phase 5: download and store the mining pool directory |
 | `nebula/background.py` | `TaskWorker`: runs one job in a thread with progress and cancel |
-| `nebula/ui/research.py` | Research tab: coverage counts and batch jobs |
+| `nebula/ui/research.py` | Research page: coverage counts and batch jobs |
 
 New tables: `coin_external_ids`, `coin_details`, `verifications`,
 `cpu_assessments`, `pools`, `pool_coins`.
@@ -125,7 +125,7 @@ as published by the directory, not measured here.
 | --- | --- |
 | `nebula/mining.py` | Phase 6: build a miner command, check the inputs, run a miner the user installed |
 | `nebula/profitability.py` | Phase 8: coins per day, revenue, power cost and profit estimate |
-| `nebula/ui/mining.py` | Mining tab: plan, wallets, rewards and the profit estimate |
+| `nebula/ui/mining.py` | Mining page: plan, wallets, rewards and the profit estimate |
 | `nebula/ui/settings.py` | Phase 9: scan history under the scan controls |
 
 New tables: `coin_networks`, `wallets`, `mining_sessions`, `rewards`,
@@ -174,8 +174,52 @@ Decisions:
    so the spec leaves out pandas and the data science stack that its hook
    pulls in (torch and others). The fallback code runs in the packaged app.
    The result is about 126 MB and builds in about one minute.
-4. **Small screens get a scroll area.** Each tab sits in a `QScrollArea`, and
+4. **Small screens get a scroll area.** Each page sits in a `QScrollArea`, and
    the window opens at no more than the screen work area, so the app fits a
    1280x720 screen. The design size stays 1280x820.
 5. **A failed start shows a dialog.** A windowed program has no console, so a
    database error opens a message box with the log path.
+
+## 3D command center (added 2026-12-14, version 1.1.0)
+
+| Module | Responsibility |
+| --- | --- |
+| `nebula/ui/dashboard.py` | The Command Center page: live cards, 3D scenes, mining history |
+| `nebula/ui/scene3d.py` | The 3D point clouds and the renderer: nebula logo and mining rig |
+| `nebula/metrics.py` | Miner output parsing, Windows CPU and RAM counters, formatters |
+| `nebula/ui/mining.py` | `live_stats()` and `profit_snapshot()`: the page's data source |
+
+Decisions:
+
+1. **The page reads the running app, not a second source.** `DashboardSection`
+   asks `MiningSection` for `live_stats()`. That method reads the miner output
+   lines that `MiningRunner` already collects, the current plan and the profit
+   model. There is one miner runner, one database connection and one set of
+   settings, so the dashboard can never disagree with the Mining page.
+2. **Parsing is tolerant, and a missing value stays missing.** XMRig,
+   cpuminer-opt and SRBMiner-Multi print different lines for speed and shares.
+   `nebula/metrics.py` understands the usual shapes of all three, and returns
+   None when a line is not understood. The page shows a dash for None. It
+   never shows a guessed number.
+3. **3D is painted by Qt, not by OpenGL.** Both scenes are real 3D point
+   clouds with perspective projection, depth scaling and additive glow from
+   cached sprites. Qt painting needs no graphics driver feature beyond what
+   the window already uses, so it also works over a remote session, in a
+   virtual machine and on an old driver. No new dependency is added.
+4. **The animation follows the miner.** `energy_from_hashrate()` turns the live
+   hash rate into a 0 to 1 value on a log scale. It sets the turn speed and the
+   glow of both scenes. The animation timer stops while a scene is hidden, so
+   an open but unseen page costs nothing.
+5. **System values come from Windows itself.** CPU use is the busy time
+   between two `GetSystemTimes` calls; memory use is `GlobalMemoryStatusEx`.
+   Both are called through `ctypes`, so the build stays one dependency smaller
+   than a psutil build would be.
+6. **The mark and the icon are made from code.** `nebula/ui/scene3d.py` draws
+   the sidebar mark; `installer/make_icon.py` draws the `.ico` file from the
+   same spiral, so the icon, the sidebar and the hero scene match.
+7. **The window build adds metadata.** `installer/version_info.txt` gives the
+   executable its product name and version. The installer uses the same icon
+   and version, so Windows shows one consistent program in the app list.
+
+The mining engine, the database schema, the coin data, the pool matching and
+the settings format are unchanged from 1.0.0.

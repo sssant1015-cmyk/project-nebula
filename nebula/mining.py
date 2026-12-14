@@ -16,6 +16,7 @@ import shlex
 import socket
 import subprocess
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
 
@@ -320,6 +321,8 @@ class MiningRunner:
         self._stop = threading.Event()
         self._lines: List[str] = []
         self._lock = threading.Lock()
+        # Monotonic start time of the current run, for the uptime display.
+        self._started_at: Optional[float] = None
 
     @property
     def is_running(self) -> bool:
@@ -330,6 +333,12 @@ class MiningRunner:
         with self._lock:
             return list(self._lines)
 
+    def uptime_seconds(self) -> float:
+        """Return how long the current miner has run, in seconds."""
+        if self._started_at is None or not self.is_running:
+            return 0.0
+        return max(0.0, time.monotonic() - self._started_at)
+
     def start(self, plan: MiningPlan) -> None:
         """Start the miner. Raises ValueError when the plan has a problem."""
         if self.is_running:
@@ -339,6 +348,7 @@ class MiningRunner:
             raise ValueError(problems[0])
         self._lines = []
         self._stop.clear()
+        self._started_at = time.monotonic()
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         self._process = subprocess.Popen(
             plan.command(),
@@ -372,6 +382,7 @@ class MiningRunner:
         """Stop the miner. Return a short status word."""
         self._stop.set()
         process, self._process = self._process, None
+        self._started_at = None
         if process is None:
             return "stopped"
         if process.poll() is None:

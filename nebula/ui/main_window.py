@@ -6,20 +6,23 @@ import logging
 from typing import Optional
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QApplication, QFrame, QLabel, QMainWindow,
-                               QScrollArea, QStatusBar, QTabWidget,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame,
+                               QHBoxLayout, QLabel, QMainWindow, QPushButton,
+                               QScrollArea, QStackedWidget, QStatusBar,
                                QVBoxLayout, QWidget)
 
 from ..background import DiscoveryWorker, ScanScheduler
+from ..config import APP_VERSION
 from ..database import NebulaDatabase
 from ..discovery_engine import DiscoveryEngine
 from .coin_explorer import CoinExplorerSection
+from .dashboard import DashboardSection
 from .discover import DiscoverSection
 from .mining import MiningSection
 from .overview import OverviewSection
 from .research import ResearchSection
+from .scene3d import NebulaScene
 from .settings import SettingsSection
-from .theme import add_shadow
 
 logger = logging.getLogger(__name__)
 
@@ -39,47 +42,35 @@ class NebulaMainWindow(QMainWindow):
         )
         self._fit_to_screen()
 
-        central_widget = QWidget()
-        self.setCentralWidget(central_widget)
-        main_layout = QVBoxLayout(central_widget)
-
-        header = QFrame()
-        header.setObjectName("headerCard")
-        header_layout = QVBoxLayout(header)
-        header_layout.setContentsMargins(24, 16, 24, 16)
-        header_layout.setSpacing(2)
-
-        title_label = QLabel("PROJECT NEBULA")
-        title_label.setObjectName("appTitle")
-        title_label.setAlignment(Qt.AlignCenter)
-        header_layout.addWidget(title_label)
-
-        subtitle_label = QLabel("UNIVERSAL CRYPTO DISCOVERY CONSOLE")
-        subtitle_label.setObjectName("appSubtitle")
-        subtitle_label.setAlignment(Qt.AlignCenter)
-        header_layout.addWidget(subtitle_label)
-
-        add_shadow(header, blur=30, offset_y=6)
-        main_layout.addWidget(header)
-
-        self.tabs = QTabWidget()
-        main_layout.addWidget(self.tabs)
-
         self.overview = OverviewSection(database)
         self.discover = DiscoverSection(database)
         self.coin_explorer = CoinExplorerSection(database)
         self.research = ResearchSection(database)
         self.mining = MiningSection(database)
         self.settings = SettingsSection(database)
+        # The command center reads live numbers from the mining console, so
+        # it is built after it.
+        self.dashboard = DashboardSection(database, self.mining)
+
+        central_widget = QWidget()
+        self.setCentralWidget(central_widget)
+        main_layout = QHBoxLayout(central_widget)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
 
         # The sections need more room than a small screen has. A scroll area
         # lets the window shrink, and the section scrolls instead.
-        self.tabs.addTab(self._scrolled(self.overview), "Overview")
-        self.tabs.addTab(self._scrolled(self.discover), "Discover")
-        self.tabs.addTab(self._scrolled(self.coin_explorer), "Coin Explorer")
-        self.tabs.addTab(self._scrolled(self.research), "Research")
-        self.tabs.addTab(self.mining, "Mining")
-        self.tabs.addTab(self._scrolled(self.settings), "Settings")
+        self.pages = QStackedWidget()
+        self.pages.addWidget(self._scrolled(self.dashboard))
+        self.pages.addWidget(self._scrolled(self.overview))
+        self.pages.addWidget(self._scrolled(self.discover))
+        self.pages.addWidget(self._scrolled(self.coin_explorer))
+        self.pages.addWidget(self._scrolled(self.research))
+        self.pages.addWidget(self.mining)
+        self.pages.addWidget(self._scrolled(self.settings))
+
+        main_layout.addWidget(self._build_sidebar())
+        main_layout.addWidget(self.pages, 1)
 
         self.status_bar = QStatusBar()
         self.setStatusBar(self.status_bar)
@@ -93,6 +84,7 @@ class NebulaMainWindow(QMainWindow):
         self.settings.scan_requested.connect(lambda: self.start_scan("manual"))
         self.settings.cancel_requested.connect(self.cancel_scan)
         self.settings.frequency_changed.connect(self._on_frequency_changed)
+        self.dashboard.open_mining.connect(lambda: self.show_page(5))
 
         self.scheduler = ScanScheduler(self)
         self.scheduler.triggered.connect(lambda: self.start_scan("scheduled"))
@@ -102,6 +94,105 @@ class NebulaMainWindow(QMainWindow):
             )
 
         self.refresh_all()
+
+    def _build_sidebar(self) -> QFrame:
+        """Build the left navigation column with the page buttons."""
+        sidebar = QFrame()
+        sidebar.setObjectName("sidebar")
+        sidebar.setFixedWidth(244)
+        column = QVBoxLayout(sidebar)
+        column.setContentsMargins(18, 20, 18, 18)
+        column.setSpacing(6)
+
+        brand_row = QHBoxLayout()
+        brand_row.setSpacing(11)
+        # A small animated 3D nebula is the application mark.
+        self.logo_scene = NebulaScene("nebula", sidebar)
+        self.logo_scene.setFixedSize(42, 42)
+        self.logo_scene.setToolTip("Project Nebula")
+        brand_row.addWidget(self.logo_scene)
+        name = QLabel("Nebula")
+        name.setObjectName("brandName")
+        brand_row.addWidget(name)
+        brand_row.addStretch(1)
+        column.addLayout(brand_row)
+        column.addSpacing(24)
+
+        caption = QLabel("WORKSPACE")
+        caption.setObjectName("navGroupLabel")
+        column.addWidget(caption)
+        column.addSpacing(6)
+
+        self.nav_group = QButtonGroup(self)
+        self.nav_group.setExclusive(True)
+        self._nav_buttons = []
+        for index, label in enumerate(
+                ["Command Center", "Overview", "Discover", "Coin Explorer",
+                 "Research", "Mining", "Settings"]):
+            button = QPushButton(label)
+            button.setObjectName("navButton")
+            button.setCheckable(True)
+            button.setCursor(Qt.PointingHandCursor)
+            button.clicked.connect(
+                lambda _checked=False, page=index: self.show_page(page))
+            self.nav_group.addButton(button, index)
+            self._nav_buttons.append(button)
+            column.addWidget(button)
+
+        self._nav_buttons[0].setChecked(True)
+        column.addStretch(1)
+
+        version = QLabel(f"Version {APP_VERSION}")
+        version.setObjectName("navVersion")
+        column.addWidget(version)
+        return sidebar
+
+    def show_page(self, index: int) -> None:
+        """Show one page and mark its navigation button."""
+        self.pages.setCurrentIndex(index)
+        button = self.nav_group.button(index)
+        if button is not None:
+            button.setChecked(True)
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt override
+        """Ask Windows for a dark title bar once the window is shown."""
+        super().showEvent(event)
+        if getattr(self, "_dark_title_done", False):
+            return
+        self._apply_dark_title_bar()
+
+    def _apply_dark_title_bar(self) -> None:
+        """Ask Windows to draw the title bar in dark mode.
+
+        Windows needs the setting before it draws the frame, so this runs
+        again after the window is shown.
+        """
+        try:
+            import ctypes
+            import ctypes.wintypes as wintypes
+
+            # 20 is the current Windows attribute, 19 the older one.
+            call = ctypes.windll.dwmapi.DwmSetWindowAttribute  # type: ignore[attr-defined]
+            call.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p,
+                             wintypes.DWORD]
+            call.restype = ctypes.c_long
+            value = ctypes.c_int(1)
+            handle = wintypes.HWND(int(self.winId()))
+            for attribute in (20, 19):
+                call(handle, attribute, ctypes.byref(value),
+                     ctypes.sizeof(value))
+            # Windows 11 also takes an exact caption colour. COLORREF is
+            # 0x00BBGGRR. This keeps the frame dark on every theme.
+            caption = ctypes.c_uint(0x0017080C)
+            text = ctypes.c_uint(0x00FFFFFF)
+            call(handle, 35, ctypes.byref(caption), ctypes.sizeof(caption))
+            call(handle, 36, ctypes.byref(text), ctypes.sizeof(text))
+            # Redraw the frame, or Windows keeps the colour it drew first.
+            ctypes.windll.user32.SetWindowPos(  # type: ignore[attr-defined]
+                handle, None, 0, 0, 0, 0,
+                0x0020 | 0x0002 | 0x0001 | 0x0004)
+        except Exception:  # noqa: BLE001 - not Windows, or no DWM
+            logger.debug("Dark title bar is not available")
 
     def _fit_to_screen(self) -> None:
         """Open at the design size, but never larger than the screen."""
@@ -113,6 +204,7 @@ class NebulaMainWindow(QMainWindow):
             height = min(height, max(600, available.height() - 40))
         self.resize(width, height)
         self.setMinimumSize(900, 600)
+        self._apply_dark_title_bar()
 
     @staticmethod
     def _scrolled(section: QWidget) -> QScrollArea:
@@ -127,6 +219,7 @@ class NebulaMainWindow(QMainWindow):
 
     def refresh_all(self) -> None:
         """Reload every section from the database."""
+        self.dashboard.refresh()
         self.overview.refresh()
         self.discover.refresh()
         self.research.refresh()
@@ -134,7 +227,8 @@ class NebulaMainWindow(QMainWindow):
         self.settings.refresh()
 
     def _refresh_lists(self) -> None:
-        """Reload the lists after a research job changed coin data."""
+        """Reload the lists after a job changed coin or mining data."""
+        self.dashboard.refresh()
         self.overview.refresh()
         self.discover.refresh()
 
@@ -219,7 +313,7 @@ class NebulaMainWindow(QMainWindow):
         self.coin_explorer.database = self.database
         self.coin_explorer.set_coin(coin)
         self.mining.set_coin(coin)
-        self.tabs.setCurrentWidget(self.coin_explorer)
+        self.show_page(3)
 
     # ------------------------------------------------------------------ close
 
@@ -227,6 +321,7 @@ class NebulaMainWindow(QMainWindow):
         """Stop background work before closing."""
         try:
             self.scheduler.stop()
+            self.dashboard.stop()
             self.mining.stop_mining()
             if self.worker is not None and self.worker.isRunning():
                 self.worker.cancel()

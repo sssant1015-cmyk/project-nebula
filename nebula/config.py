@@ -9,7 +9,7 @@ import os
 import sys
 
 APP_NAME = "Project Nebula"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 
 
 def application_dir() -> str:
