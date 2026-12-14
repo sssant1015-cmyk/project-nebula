@@ -84,6 +84,7 @@ class NebulaMainWindow(QMainWindow):
         self.settings.scan_requested.connect(lambda: self.start_scan("manual"))
         self.settings.cancel_requested.connect(self.cancel_scan)
         self.settings.frequency_changed.connect(self._on_frequency_changed)
+        self.settings.fee_changed.connect(self._on_fee_changed)
         self.dashboard.open_mining.connect(lambda: self.show_page(5))
 
         self.scheduler = ScanScheduler(self)
@@ -258,6 +259,11 @@ class NebulaMainWindow(QMainWindow):
             self.worker.cancel()
             self.status_bar.showMessage("Cancelling scan...")
             self.settings.message_label.setText("Cancelling scan...")
+
+    def _on_fee_changed(self) -> None:
+        """Apply a saved fee rule to the mining page at once."""
+        self.mining.refresh_fees()
+        self.status_bar.showMessage("Transaction fee settings saved.")
 
     def _on_frequency_changed(self, interval_key: str) -> None:
         """Apply a new automatic scan interval."""

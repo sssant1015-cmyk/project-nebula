@@ -10,6 +10,7 @@ import asyncio
 import logging
 import os
 import shlex
+import uuid
 from typing import Dict, List, Optional
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -25,6 +26,7 @@ from ..classification import (DISPLAY_ALGORITHMS, display_algorithm,
                               normalize_algorithm)
 from ..config import CPU_FRIENDLY_ALGORITHMS, POW_ALGORITHMS
 from ..database import NebulaDatabase
+from ..fees import DEFAULT_FEE_PERCENT, FeeError, calculate_fee, format_decimal
 from ..metrics import summarize_output
 from ..miner_install import MINER_RELEASES, MinerInstaller
 from ..mining import (MINER_ALGORITHMS, MINER_LABELS, MiningPlan, MiningRunner,
@@ -161,6 +163,9 @@ class MiningSection(QWidget):
         self._pool_hosts: Dict[tuple, str] = {}
         self._start_after_check = False
         self._custom_args: List[str] = []
+        self._fee_settings = {"enabled": True, "percent": DEFAULT_FEE_PERCENT}
+        # One draft has one reference, so a double click cannot charge twice.
+        self._fee_reference = uuid.uuid4().hex
         self._init_ui()
         self._log_timer = QTimer(self)
         self._log_timer.setInterval(700)
@@ -200,6 +205,7 @@ class MiningSection(QWidget):
         right.setSpacing(14)
         left.addWidget(self._build_plan_group())
         left.addWidget(self._build_wallet_group())
+        left.addWidget(self._build_fee_group())
         left.addStretch(1)
         right.addWidget(self._build_run_group())
         right.addStretch(1)
@@ -393,6 +399,47 @@ class MiningSection(QWidget):
         layout.addWidget(self.rewards_label)
         return group
 
+    def _build_fee_group(self) -> QGroupBox:
+        group = QGroupBox("Transactions and fee")
+        layout = QVBoxLayout(group)
+
+        self.fee_info_label = QLabel(
+            "A transaction fee of 1% is added to each amount.")
+        self.fee_info_label.setWordWrap(True)
+        self.fee_info_label.setProperty("class", "hint")
+        layout.addWidget(self.fee_info_label)
+
+        amount_row = QHBoxLayout()
+        amount_row.addWidget(QLabel("Transaction amount:"))
+        self.fee_amount_spin = QDoubleSpinBox()
+        self.fee_amount_spin.setRange(0.0, 1e12)
+        self.fee_amount_spin.setDecimals(8)
+        self.fee_amount_spin.setMinimumWidth(160)
+        self.fee_amount_spin.valueChanged.connect(self._update_fee_preview)
+        amount_row.addWidget(self.fee_amount_spin)
+        amount_row.addWidget(QLabel("Note:"))
+        self.fee_note_edit = QLineEdit()
+        self.fee_note_edit.setPlaceholderText("Reason, date, tx id...")
+        amount_row.addWidget(self.fee_note_edit, 1)
+        self.fee_record_button = HudButton("Record transaction")
+        self.fee_record_button.clicked.connect(self._record_transaction)
+        amount_row.addWidget(self.fee_record_button)
+        layout.addLayout(amount_row)
+
+        # The breakdown is visible before the transaction is recorded.
+        self.fee_breakdown_view = QTextEdit()
+        self.fee_breakdown_view.setReadOnly(True)
+        self.fee_breakdown_view.setFixedHeight(76)
+        layout.addWidget(self.fee_breakdown_view)
+
+        self.transactions_view = QTextEdit()
+        self.transactions_view.setReadOnly(True)
+        self.transactions_view.setProperty("class", "code")
+        self.transactions_view.setFixedHeight(96)
+        self.transactions_view.setPlaceholderText("No transactions recorded.")
+        layout.addWidget(self.transactions_view)
+        return group
+
     def _build_profit_group(self) -> QGroupBox:
         group = QGroupBox("Profitability estimate")
         layout = QVBoxLayout(group)
@@ -471,6 +518,7 @@ class MiningSection(QWidget):
         self._coin_changed()
         self._load_wallets()
         self._miner_changed()
+        self.refresh_fees()
 
     @staticmethod
     def _mineable_algorithms() -> List[str]:
@@ -546,6 +594,94 @@ class MiningSection(QWidget):
             return
         parts = [f"{row['amount']:g} ({row['note'][:20]})" for row in rewards]
         self.rewards_label.setText("Latest rewards: " + ", ".join(parts))
+
+    # ------------------------------------------------------- transaction fee
+
+    def refresh_fees(self) -> None:
+        """Reload the fee rule and the saved transactions."""
+        if not self.database:
+            return
+        self._fee_settings = self.database.get_fee_settings()
+        rate = format_decimal(self._fee_settings["percent"], 4)
+        if self._fee_settings["enabled"]:
+            self.fee_info_label.setText(
+                f"A transaction fee of {rate}% is added to each amount. "
+                "The fee is shown before you record the transaction.")
+        else:
+            self.fee_info_label.setText(
+                "Transaction fees are off. An administrator can turn them "
+                "on in Settings.")
+        self._update_fee_preview()
+        self._load_transactions()
+
+    def _update_fee_preview(self) -> None:
+        """Recalculate the breakdown when the amount changes."""
+        try:
+            breakdown = calculate_fee(
+                self.fee_amount_spin.value(),
+                self._fee_settings["percent"],
+                self._fee_settings["enabled"])
+        except FeeError as error:
+            self.fee_breakdown_view.setPlainText(str(error))
+            self.fee_record_button.setEnabled(False)
+            return
+        self.fee_breakdown_view.setPlainText("\n".join(breakdown.lines()))
+        self.fee_record_button.setEnabled(breakdown.original > 0)
+
+    def _load_transactions(self) -> None:
+        """Show the latest transactions with their saved fee numbers."""
+        if not self.database:
+            return
+        try:
+            rows = self.database.get_transactions(limit=5)
+        except Exception as error:  # noqa: BLE001 - the page must still open
+            logger.error("Could not load transactions: %s", error)
+            return
+        if not rows:
+            self.transactions_view.setPlainText("No transactions recorded.")
+            return
+        lines = []
+        for row in rows:
+            when = str(row.get("created_at", ""))[:19].replace("T", " ")
+            ticker = row.get("ticker") or "-"
+            fee_text = (f"{format_decimal(row['fee'])} "
+                        f"({format_decimal(row['fee_percent_value'], 4)}%)")
+            if not row["fee_charged"]:
+                fee_text = "off"
+            lines.append(
+                f"{when}  {ticker}  amount {format_decimal(row['original'])}"
+                f"  fee {fee_text}  total {format_decimal(row['total'])}")
+        self.transactions_view.setPlainText("\n".join(lines))
+
+    def _record_transaction(self) -> None:
+        """Store the transaction. The database calculates the fee again."""
+        coin = self.current_coin()
+        if not coin or not self.database:
+            return
+        amount = self.fee_amount_spin.value()
+        if amount <= 0:
+            QMessageBox.warning(self, "Transaction",
+                               "Enter an amount above zero.")
+            return
+        wallet_id = 0
+        address = self.wallet_combo.currentData()
+        if address:
+            wallet_id = next(
+                (wallet["id"] for wallet in self.database.get_wallets(coin["id"])
+                 if wallet["address"] == address), 0)
+        result = self.database.record_transaction(
+            coin["id"], wallet_id, amount, self.fee_note_edit.text(),
+            self._fee_reference)
+        if not result["ok"]:
+            QMessageBox.information(self, "Transaction", result["reason"])
+            return
+        # A new draft gets a new reference, so the fee is charged one time.
+        self._fee_reference = uuid.uuid4().hex
+        self.fee_note_edit.clear()
+        self.fee_amount_spin.setValue(0.0)
+        self._load_transactions()
+        self._update_fee_preview()
+        self.data_changed.emit()
 
     # ------------------------------------------------------------- actions
 

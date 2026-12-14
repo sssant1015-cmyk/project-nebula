@@ -4,8 +4,9 @@
 
 A Windows desktop app that finds CPU-mineable cryptocurrencies from free
 public sources, checks what it found, and helps plan and run a mining session.
-Version 1.1.1 adds a 3D mining command center, a proper Windows installer
-and a wider coin list for the mining plan.
+Version 1.2.0 adds a 3D mining command center, a proper Windows installer,
+a wider coin list for the mining plan and a 1% transaction fee with an
+administrator setting.
 
 Python, PySide6, SQLite. No paid API is used. A miner is downloaded only from
 its own official GitHub release, and only after you agree to it.
@@ -21,20 +22,24 @@ its own official GitHub release, and only after you agree to it.
 | Pools | Downloads a free pool directory (1,168 pools) and matches pools by ticker **and** coin name. |
 | Mining | Builds a miner command, shows it, and runs a miner you installed after you confirm. You can add a coin by hand when the sources miss it. |
 | Wallets | Stores public wallet addresses and a reward ledger. |
+| Transactions | Records each amount with a 1% fee, its rate, the fee and the total. An administrator can turn the fee off or change its rate. |
 | Profit | Estimates coins per day, revenue, power cost and profit from numbers you enter. |
 | Schedule | Runs scans on a timer and keeps a scan history. |
 
 ## Download
 
-Both files are on the GitHub Releases page:
+Both files are on the [1.2.0 release page]
+(https://github.com/sssant1015-cmyk/project-nebula/releases/tag/v1.2.0):
 
-* `NebulaSetup-1.1.1.exe` – the installer. It installs for the current user
-  and needs no administrator rights. It adds a Start menu entry and an
-  optional desktop shortcut. The uninstaller removes the program, its database
-  and its log.
-* `Nebula-1.1.1-portable-win64.zip` – unpack it anywhere and run `Nebula.exe`.
-  The program keeps its database, log and miners in its own folder, so the
-  folder can be copied or moved.
+* [`NebulaSetup-1.2.0.exe`]
+  (https://github.com/sssant1015-cmyk/project-nebula/releases/download/v1.2.0/NebulaSetup-1.2.0.exe)
+  – the installer. It installs for the current user and needs no administrator
+  rights. It adds a Start menu entry and an optional desktop shortcut. The
+  uninstaller removes the program, its database and its log.
+* [`Nebula-1.2.0-portable-win64.zip`]
+  (https://github.com/sssant1015-cmyk/project-nebula/releases/download/v1.2.0/Nebula-1.2.0-portable-win64.zip)
+  – unpack it anywhere and run `Nebula.exe`. The program keeps its database,
+  log and miners in its own folder, so the folder can be copied or moved.
 
 System requirements: Windows 10 or Windows 11, 64-bit. No Python and no other
 software is needed. The dashboard reads CPU and RAM use from Windows. A miner
@@ -44,7 +49,7 @@ miner you installed.
 
 ## Install
 
-To use the program without Python, run `NebulaSetup-1.1.1.exe`. See
+To use the program without Python, run `NebulaSetup-1.2.0.exe`. See
 "Make an installer" below.
 
 To run from source, you need Windows 10 or 11 and Python 3.11 or newer.
@@ -94,7 +99,7 @@ script:
 "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\nebula.iss
 ```
 
-The result is `dist\NebulaSetup-1.1.1.exe`, about 40 MB. It installs the
+The result is `dist\NebulaSetup-1.2.0.exe`, about 40 MB. It installs the
 program for the current user in `%LOCALAPPDATA%\Programs\Nebula`. It needs no
 administrator rights. It adds a Start menu entry and an optional desktop
 shortcut. It leaves out `nebula.db`, `nebula.log` and the `miners` folder from
@@ -113,8 +118,10 @@ uninstaller removes the program, its database and its log.
 * **Coin Explorer** – one coin, with intelligence, verification, CPU fit and
   pools, plus buttons to fetch and check.
 * **Research** – coverage counts and batch jobs.
-* **Mining** – plan, wallets, rewards and the profit estimate.
-* **Settings** – sources, scan controls, frequency, scan history.
+* **Mining** – plan, wallets, rewards, transactions with their fee and
+  the profit estimate.
+* **Settings** – sources, scan controls, frequency, scan history and the
+  administrator panel for the transaction fee.
 
 ## Free sources
 

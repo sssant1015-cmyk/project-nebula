@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.2.0 - 2026-12-14
+
+A feature release: transaction records now carry a fixed fee of 1% by
+default.
+
+### Added
+
+* **Automatic fee.** A transaction stores the original amount, the fee rate,
+  the fee amount and the total. The fee is `amount × percent / 100` and is
+  rounded half up to eight decimal places, so decimal amounts stay exact.
+* **Visible breakdown.** The Mining page shows the original amount, the fee
+  and the total before the transaction is recorded. The numbers update as
+  the amount changes.
+* **Administrator setting.** The Settings page can turn the fee on or off and
+  set the rate. A new fee panel asks for an administrator password, which is
+  stored as a salted PBKDF2 hash. The default rate is 1%.
+* **Database validation.** The database recalculates the fee from the saved
+  rule when it stores a transaction, so the interface cannot choose a
+  different fee. Amounts are stored as text, so no binary float error is
+  added.
+* **No double fee.** Each transaction has a unique reference. A repeated
+  save with the same reference returns the first record and charges no second
+  fee.
+* `nebula/fees.py`: the fee and password rules, with no new dependency.
+* `tests/test_transaction_fees.py`: tests for the arithmetic, rounding,
+  decimal amounts, stored fields, duplicate guard and administrator password.
+
+### Unchanged
+
+The mining engine, coin discovery, pool matching, reward ledger, profit model
+and the command center are unchanged. Existing databases get the new table
+and the 1% default at start-up.
+
 ## 1.1.1 - 2026-12-14
 
 A fix release: coins that the catalogue knew only by name can now reach a

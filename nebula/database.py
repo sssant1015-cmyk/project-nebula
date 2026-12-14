@@ -10,12 +10,14 @@ import logging
 import os
 import sqlite3
 import threading
+import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Dict, Iterator, List, Optional, Tuple
 
 from .classification import (classify_coin, display_algorithm,
                              normalize_algorithm, normalize_name_key)
+from . import fees
 from .config import (
     CLASSIFICATION_RANK,
     CPU_FRIENDLY_ALGORITHMS,
@@ -24,6 +26,11 @@ from .config import (
     SOURCE_DEFINITIONS,
 )
 from .models import AlgorithmInfo, Cryptocurrency
+
+# Settings that hold the transaction fee rule and its administrator password.
+FEE_ENABLED_KEY = "transaction_fee_enabled"
+FEE_PERCENT_KEY = "transaction_fee_percent"
+FEE_PASSWORD_KEY = "transaction_fee_admin_password"
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +87,7 @@ class NebulaDatabase:
         self._create_tables()
         self.seed_sources()
         self.seed_algorithms()
+        self._ensure_fee_defaults()
 
     def _create_tables(self) -> None:
         """Create all necessary tables."""
@@ -245,6 +253,25 @@ class NebulaDatabase:
                     note TEXT NOT NULL DEFAULT '',
                     recorded_at TEXT NOT NULL
                 );
+
+                -- Amounts are text so an eight-place decimal stays exact.
+                -- The reference is unique: a fee cannot be charged twice for
+                -- one transaction.
+                CREATE TABLE IF NOT EXISTS transactions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    reference TEXT NOT NULL UNIQUE,
+                    coin_id INTEGER NOT NULL DEFAULT 0,
+                    wallet_id INTEGER NOT NULL DEFAULT 0,
+                    original_amount TEXT NOT NULL,
+                    fee_enabled INTEGER NOT NULL DEFAULT 1,
+                    fee_percent TEXT NOT NULL,
+                    fee_amount TEXT NOT NULL,
+                    total_amount TEXT NOT NULL,
+                    note TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_transactions_created
+                    ON transactions(created_at);
 
                 CREATE TABLE IF NOT EXISTS scan_runs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1426,6 +1453,171 @@ class NebulaDatabase:
                     (int(limit),),
                 ).fetchall()
         return [self._row_to_dict(row) for row in rows]
+
+    # ----------------------------------------------------- transaction fees
+
+    def _ensure_fee_defaults(self) -> None:
+        """Store the default 1% fee when no fee setting exists yet."""
+        with self._lock:
+            for key, value in ((FEE_ENABLED_KEY, "1"),
+                               (FEE_PERCENT_KEY, "1.0000")):
+                self.conn.execute(
+                    """INSERT INTO settings (key, value) VALUES (?, ?)
+                       ON CONFLICT(key) DO NOTHING""",
+                    (key, value),
+                )
+            self.conn.commit()
+
+    def get_fee_settings(self) -> Dict:
+        """Return the stored fee rule: enabled state and percentage."""
+        enabled = self.get_setting(FEE_ENABLED_KEY, "1").strip().lower() \
+            not in ("0", "false", "no", "off", "")
+        percent = fees.parse_stored(
+            self.get_setting(FEE_PERCENT_KEY, "1.0000"),
+            str(fees.DEFAULT_FEE_PERCENT))
+        return {
+            "enabled": enabled,
+            "percent": percent,
+            "percent_text": fees.format_decimal(percent, 4),
+            "has_password": self.has_admin_password(),
+        }
+
+    def has_admin_password(self) -> bool:
+        """Return True when a fee administrator password is stored."""
+        return bool(self.get_setting(FEE_PASSWORD_KEY, "").strip())
+
+    def verify_admin_password(self, password: str) -> bool:
+        """Return True when the password opens the fee settings."""
+        return fees.verify_password(
+            password, self.get_setting(FEE_PASSWORD_KEY, ""))
+
+    def set_admin_password(self, new_password: str,
+                           current_password: str = "") -> Tuple[bool, str]:
+        """Set or replace the administrator password for fee settings."""
+        if self.has_admin_password() \
+                and not self.verify_admin_password(current_password):
+            return False, "The current administrator password is not correct."
+        try:
+            stored = fees.hash_password(new_password)
+        except fees.FeeError as error:
+            return False, str(error)
+        if not self.set_setting(FEE_PASSWORD_KEY, stored):
+            return False, "The password could not be saved."
+        return True, "The administrator password is saved."
+
+    def save_fee_settings(self, enabled: bool, percent,
+                          password: str) -> Tuple[bool, str]:
+        """Save the fee rule after the administrator password is checked.
+
+        The database validates the percentage, so the user interface cannot
+        store a fee that the rule does not allow.
+        """
+        if not self.has_admin_password():
+            return False, "Set an administrator password first."
+        if not self.verify_admin_password(password):
+            return False, "The administrator password is not correct."
+        try:
+            percent_value = fees.validate_fee_percent(percent)
+        except fees.FeeError as error:
+            return False, str(error)
+        ok = self.set_setting(FEE_ENABLED_KEY, "1" if enabled else "0") \
+            and self.set_setting(FEE_PERCENT_KEY,
+                                 fees.format_decimal(percent_value, 4))
+        if not ok:
+            return False, "The fee settings could not be saved."
+        return True, ("Transaction fees are now "
+                      f"{'on' if enabled else 'off'} at "
+                      f"{fees.format_decimal(percent_value, 4)}%.")
+
+    def record_transaction(self, coin_id: int, wallet_id: int, amount,
+                           note: str = "",
+                           reference: str = "") -> Dict:
+        """Store one transaction with the fee that the settings require.
+
+        The fee is calculated here, not by the caller, so the stored numbers
+        and the stored rule always agree. A reference identifies the
+        transaction: a second call with the same reference returns the first
+        record and charges no second fee.
+        """
+        settings = self.get_fee_settings()
+        try:
+            breakdown = fees.calculate_fee(
+                amount, settings["percent"], settings["enabled"])
+        except fees.FeeError as error:
+            return {"ok": False, "id": 0, "reason": str(error),
+                    "duplicate": False}
+        ref = (reference or "").strip()[:80] or uuid.uuid4().hex
+        now = datetime.now().isoformat()
+        values = (
+            ref, int(coin_id or 0), int(wallet_id or 0),
+            fees.format_decimal(breakdown.original),
+            1 if breakdown.enabled else 0,
+            fees.format_decimal(breakdown.fee_percent, 4),
+            fees.format_decimal(breakdown.fee_amount),
+            fees.format_decimal(breakdown.total),
+            (note or "")[:200], now,
+        )
+        with self._lock:
+            existing = self.conn.execute(
+                "SELECT id FROM transactions WHERE reference = ?", (ref,)
+            ).fetchone()
+            if existing:
+                return self._transaction_result(
+                    int(existing["id"]), breakdown, ref, duplicate=True)
+            try:
+                cursor = self.conn.execute(
+                    """INSERT INTO transactions
+                           (reference, coin_id, wallet_id, original_amount,
+                            fee_enabled, fee_percent, fee_amount,
+                            total_amount, note, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    values,
+                )
+                self._commit()
+            except sqlite3.IntegrityError:
+                row = self.conn.execute(
+                    "SELECT id FROM transactions WHERE reference = ?", (ref,)
+                ).fetchone()
+                return self._transaction_result(
+                    int(row["id"]) if row else 0, breakdown, ref,
+                    duplicate=True)
+        return self._transaction_result(
+            int(cursor.lastrowid or 0), breakdown, ref)
+
+    @staticmethod
+    def _transaction_result(transaction_id: int, breakdown,
+                            reference: str, duplicate: bool = False) -> Dict:
+        """Return the saved fee numbers in one dictionary."""
+        result = {"ok": not duplicate, "id": int(transaction_id),
+                  "duplicate": duplicate, "reference": reference}
+        result.update(breakdown.as_dict())
+        if duplicate:
+            result["reason"] = "This transaction is already recorded."
+        else:
+            result["reason"] = ""
+        return result
+
+    def get_transactions(self, limit: int = 50) -> List[Dict]:
+        """Return recent transactions with their stored fee numbers."""
+        with self._lock:
+            rows = self.conn.execute(
+                """SELECT t.*, c.name AS coin_name, c.ticker AS ticker
+                   FROM transactions t
+                   LEFT JOIN cryptocurrencies c ON c.id = t.coin_id
+                   ORDER BY t.id DESC LIMIT ?""",
+                (int(limit),),
+            ).fetchall()
+        records = []
+        for row in rows:
+            record = self._row_to_dict(row)
+            record["original"] = fees.parse_stored(record["original_amount"])
+            record["fee_percent_value"] = fees.parse_stored(
+                record["fee_percent"])
+            record["fee"] = fees.parse_stored(record["fee_amount"])
+            record["total"] = fees.parse_stored(record["total_amount"])
+            record["fee_charged"] = bool(record["fee_enabled"])
+            records.append(record)
+        return records
 
     def get_reward_total(self, wallet_id: int) -> float:
         """Return the recorded reward sum of one wallet."""

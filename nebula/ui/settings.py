@@ -7,11 +7,13 @@ from typing import Dict, Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QStandardItem, QStandardItemModel
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QGroupBox,
-                               QHBoxLayout, QLabel, QProgressBar, QSizePolicy,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox,
+                               QDoubleSpinBox, QGroupBox, QHBoxLayout, QLabel,
+                               QLineEdit, QProgressBar, QSizePolicy,
                                QTableView, QVBoxLayout, QWidget)
 
 from ..config import CLASSIFICATION_LABELS, SCAN_INTERVALS
+from ..fees import DEFAULT_FEE_PERCENT, format_decimal
 from ..database import NebulaDatabase
 from .theme import HudButton
 
@@ -24,10 +26,12 @@ class SettingsSection(QWidget):
     scan_requested = Signal()
     cancel_requested = Signal()
     frequency_changed = Signal(str)
+    fee_changed = Signal()
 
     def __init__(self, database: Optional[NebulaDatabase] = None) -> None:
         super().__init__()
         self.database = database
+        self._fee_unlocked = False
         self._init_ui()
         self.refresh()
 
@@ -110,6 +114,10 @@ class SettingsSection(QWidget):
 
         layout.addWidget(scan_group)
 
+        # Transaction fees
+        fee_group = self._build_fee_group()
+        layout.addWidget(fee_group)
+
         # Scan frequency
         freq_group = QGroupBox("Scan Frequency")
         freq_layout = QHBoxLayout(freq_group)
@@ -140,9 +148,55 @@ class SettingsSection(QWidget):
 
         # Keep each panel at its natural height so the empty space stays at
         # the bottom of the tab.
-        for group in (source_group, scan_group, freq_group, history_group,
-                      db_group):
+        for group in (source_group, scan_group, fee_group, freq_group,
+                      history_group, db_group):
             group.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+
+    def _build_fee_group(self) -> QGroupBox:
+        """Build the administrator panel for the transaction fee rule."""
+        group = QGroupBox("Transaction Fees")
+        layout = QVBoxLayout(group)
+
+        self.fee_status_label = QLabel(
+            "Transaction fees are enabled at 1%.")
+        self.fee_status_label.setWordWrap(True)
+        layout.addWidget(self.fee_status_label)
+
+        rule_row = QHBoxLayout()
+        self.fee_enabled_check = QCheckBox(
+            "Charge a fee on each transaction")
+        rule_row.addWidget(self.fee_enabled_check)
+        rule_row.addWidget(QLabel("Fee (%):"))
+        self.fee_percent_spin = QDoubleSpinBox()
+        self.fee_percent_spin.setRange(0.0, 100.0)
+        self.fee_percent_spin.setDecimals(4)
+        self.fee_percent_spin.setValue(float(DEFAULT_FEE_PERCENT))
+        self.fee_percent_spin.setMinimumWidth(110)
+        rule_row.addWidget(self.fee_percent_spin)
+        rule_row.addStretch(1)
+        layout.addLayout(rule_row)
+
+        admin_row = QHBoxLayout()
+        admin_row.addWidget(QLabel("Administrator password:"))
+        self.fee_password_edit = QLineEdit()
+        self.fee_password_edit.setEchoMode(QLineEdit.Password)
+        admin_row.addWidget(self.fee_password_edit, 1)
+        self.fee_unlock_button = HudButton("Unlock")
+        self.fee_unlock_button.clicked.connect(self._unlock_fee_settings)
+        admin_row.addWidget(self.fee_unlock_button)
+        self.fee_save_button = HudButton("Save fee settings")
+        self.fee_save_button.setProperty("accent", True)
+        self.fee_save_button.setEnabled(False)
+        self.fee_save_button.clicked.connect(self._save_fee_settings)
+        admin_row.addWidget(self.fee_save_button)
+        layout.addLayout(admin_row)
+
+        self.fee_message_label = QLabel(
+            "Only an administrator can change the fee rule.")
+        self.fee_message_label.setWordWrap(True)
+        self.fee_message_label.setProperty("class", "hint")
+        layout.addWidget(self.fee_message_label)
+        return group
 
     # ---------------------------------------------------------------- data
 
@@ -158,6 +212,7 @@ class SettingsSection(QWidget):
                 self.freq_combo.blockSignals(False)
             db_path = getattr(self.database, "path", "nebula.db")
             self.path_label.setText(f"Database: {db_path}")
+        self._refresh_fee_panel()
         self.refresh_history()
 
     def refresh_history(self) -> None:
@@ -232,6 +287,76 @@ class SettingsSection(QWidget):
         else:
             self.message_label.setText(f"Could not change {name}.")
         self._load_sources()
+
+    def _refresh_fee_panel(self) -> None:
+        """Load the fee rule and lock the controls until an unlock."""
+        if not self.database:
+            return
+        settings = self.database.get_fee_settings()
+        self._fee_unlocked = False
+        self.fee_enabled_check.setChecked(settings["enabled"])
+        self.fee_percent_spin.setValue(float(settings["percent"]))
+        rate = format_decimal(settings["percent"], 4)
+        if settings["enabled"]:
+            self.fee_status_label.setText(
+                f"Transaction fees are enabled at {rate}%.")
+        else:
+            self.fee_status_label.setText(
+                "Transaction fees are disabled. Users see no fee.")
+        if settings["has_password"]:
+            self.fee_password_edit.setPlaceholderText("Administrator password")
+            self.fee_message_label.setText(
+                "Enter the administrator password and choose Unlock to "
+                "change the fee rule.")
+        else:
+            self.fee_password_edit.setPlaceholderText(
+                "New password, at least 4 characters")
+            self.fee_message_label.setText(
+                "No administrator password is set yet. Type a new password "
+                "of at least 4 characters and choose Unlock to create it.")
+        self.fee_password_edit.clear()
+        self._set_fee_controls_enabled(False)
+
+    def _set_fee_controls_enabled(self, enabled: bool) -> None:
+        """Allow fee changes only after a successful unlock."""
+        self._fee_unlocked = bool(enabled)
+        self.fee_enabled_check.setEnabled(enabled)
+        self.fee_percent_spin.setEnabled(enabled)
+        self.fee_save_button.setEnabled(enabled)
+
+    def _unlock_fee_settings(self) -> None:
+        """Check or create the administrator password."""
+        if not self.database:
+            return
+        password = self.fee_password_edit.text()
+        if not self.database.has_admin_password():
+            ok, message = self.database.set_admin_password(password)
+        elif self.database.verify_admin_password(password):
+            ok, message = True, "Administrator mode is unlocked."
+        else:
+            ok, message = False, "The administrator password is not correct."
+        self.fee_message_label.setText(message)
+        if ok:
+            self._set_fee_controls_enabled(True)
+            if not self.database.has_admin_password():
+                self.fee_password_edit.clear()
+            self.fee_password_edit.setPlaceholderText(
+                "Administrator password")
+
+    def _save_fee_settings(self) -> None:
+        """Save the fee rule after a second password check in the database."""
+        if not self.database:
+            return
+        ok, message = self.database.save_fee_settings(
+            self.fee_enabled_check.isChecked(),
+            self.fee_percent_spin.value(),
+            self.fee_password_edit.text())
+        self.fee_message_label.setText(message)
+        if not ok:
+            return
+        self._refresh_fee_panel()
+        self.fee_message_label.setText(message)
+        self.fee_changed.emit()
 
     def _on_frequency_changed(self) -> None:
         key = self.freq_combo.currentData()
