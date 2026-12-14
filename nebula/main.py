@@ -40,10 +40,12 @@ def main() -> None:
     try:
         database = NebulaDatabase(DATABASE_PATH)
         curated = database.ensure_curated_coins()
+        upgraded = database.reclassify_known_algorithms()
         directory = database.import_directory_coins()
-        if curated or directory:
-            logger.info("Added %s curated and %s directory coins",
-                        curated, directory)
+        if curated or directory or upgraded:
+            logger.info(
+                "Curated coins added or filled: %s. Reclassified: %s. "
+                "Directory coins added: %s", curated, upgraded, directory)
     except Exception as error:
         # A windowed program has no console, so show the failure and the log
         # path instead of exiting silently.

@@ -14,7 +14,8 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Dict, Iterator, List, Optional, Tuple
 
-from .classification import classify_coin, display_algorithm, normalize_name_key
+from .classification import (classify_coin, display_algorithm,
+                             normalize_algorithm, normalize_name_key)
 from .config import (
     CLASSIFICATION_RANK,
     CPU_FRIENDLY_ALGORITHMS,
@@ -25,6 +26,23 @@ from .config import (
 from .models import AlgorithmInfo, Cryptocurrency
 
 logger = logging.getLogger(__name__)
+
+# Algorithm values that name no algorithm. A specific fact replaces them.
+VAGUE_ALGORITHMS = {
+    "various algo",
+    "various algo.",
+    "various",
+    "various algorithms",
+    "various algs",
+    "several",
+    "multiple",
+    "multi",
+    "other",
+    "unknown",
+    "n/a",
+    "none",
+    "-",
+}
 
 # Fields that a second source may fill in without overwriting real data.
 FILL_FIELDS = (
@@ -315,23 +333,33 @@ class NebulaDatabase:
             self.conn.commit()
 
     def ensure_curated_coins(self) -> int:
-        """Add the curated coins that the free sources often miss.
+        """Add the curated coins, or fill the gaps in the ones already stored.
 
         Safe to call more than once. A coin is added only when no coin with
-        the same ticker and name exists. The database constructor does not
-        call this, so scans and tests still start with an empty catalogue.
+        the same ticker and the same name exists; a name that differs only in
+        spaces or punctuation is the same coin. When the row exists, an empty
+        field is filled from the curated facts. A coin that a source listed
+        without an algorithm therefore reaches the Mining page after an
+        upgrade. The database constructor does not call this, so scans and
+        tests still start with an empty catalogue.
         """
-        added = 0
+        changed = 0
         now = datetime.now().isoformat()
         with self._lock:
             for info in CURATED_COINS:
                 row = self.conn.execute(
-                    """SELECT id FROM cryptocurrencies
+                    """SELECT * FROM cryptocurrencies
                        WHERE ticker = ? COLLATE NOCASE
-                         AND name = ? COLLATE NOCASE""",
-                    (info["ticker"], info["name"]),
+                         AND (name = ? COLLATE NOCASE
+                              OR lower(replace(replace(name, ' ', ''),
+                                               '-', '')) = ?)
+                       ORDER BY (name = ? COLLATE NOCASE) DESC, id
+                       LIMIT 1""",
+                    (info["ticker"], info["name"],
+                     normalize_name_key(info["name"]), info["name"]),
                 ).fetchone()
-                if row:
+                if row is not None:
+                    changed += self._fill_curated_coin(row, info, now)
                     continue
                 classification = classify_coin(
                     info.get("algorithm"), info.get("consensus"),
@@ -350,9 +378,75 @@ class NebulaDatabase:
                      info.get("description", ""), info.get("source", "curated"),
                      now, now, classification),
                 )
-                added += 1
+                changed += 1
             self._commit()
-        return added
+        return changed
+
+    def _fill_curated_coin(self, row, info: Dict, now: str) -> int:
+        """Fill the empty fields of a stored curated coin. 1 means changed."""
+        updates: List[str] = []
+        values: List = []
+        for field in FILL_FIELDS:
+            wanted = str(info.get(field) or "").strip()
+            stored = str(row[field] or "").strip()
+            if field == "algorithm" and stored.lower() in VAGUE_ALGORITHMS \
+                    and wanted:
+                # "Various Algo" is not an algorithm. A known fact wins.
+                updates.append("algorithm = ?")
+                values.append(wanted)
+                continue
+            if wanted and not stored:
+                updates.append(f"{field} = ?")
+                values.append(wanted)
+        if not updates:
+            return 0
+        algorithm = str(row["algorithm"] or "").strip()
+        if algorithm.lower() in VAGUE_ALGORITHMS or not algorithm:
+            algorithm = str(info.get("algorithm") or algorithm)
+        consensus = str(row["consensus"] or "").strip() \
+            or str(info.get("consensus") or "")
+        description = str(row["description"] or "").strip() \
+            or str(info.get("description") or "")
+        classification = classify_coin(algorithm, consensus, description)
+        if CLASSIFICATION_RANK.get(classification, 0) > \
+                CLASSIFICATION_RANK.get(str(row["classification"]), 0):
+            updates.append("classification = ?")
+            values.append(classification)
+        updates.append("last_updated = ?")
+        values.append(now)
+        values.append(int(row["id"]))
+        self.conn.execute(
+            f"UPDATE cryptocurrencies SET {', '.join(updates)} WHERE id = ?",
+            values)
+        return 1
+
+    def reclassify_known_algorithms(self) -> int:
+        """Raise the classification of coins whose algorithm is now known.
+
+        A new release learns algorithm names, and an older catalogue stored
+        some of them as unknown. This runs at start-up. It only raises a
+        classification, so no coin loses its place. The return value is the
+        number of changed rows.
+        """
+        changed = 0
+        with self._lock:
+            rows = self.conn.execute(
+                """SELECT id, algorithm, consensus, description, classification
+                   FROM cryptocurrencies
+                   WHERE COALESCE(TRIM(algorithm), '') != ''"""
+            ).fetchall()
+            for row in rows:
+                new = classify_coin(row["algorithm"], row["consensus"],
+                                    row["description"])
+                current = str(row["classification"] or "")
+                if CLASSIFICATION_RANK.get(new, 0) > \
+                        CLASSIFICATION_RANK.get(current, 0):
+                    self.conn.execute(
+                        "UPDATE cryptocurrencies SET classification = ? "
+                        "WHERE id = ?", (new, int(row["id"])))
+                    changed += 1
+            self._commit()
+        return changed
 
     def add_manual_coin(self, name: str, ticker: str, algorithm: str,
                         website: str = "") -> int:
@@ -383,7 +477,9 @@ class NebulaDatabase:
             algorithm=display_algorithm(key),
             consensus="Proof-of-Work",
             source="manual",
-            classification=classify_coin(key, "Proof-of-Work"),
+            # The user names the coin and its algorithm, so it is offered in
+            # the Mining page at once. That is the point of adding it by hand.
+            classification="potentially_cpu_mineable",
         )
         return self._insert_new(coin)
 
@@ -1078,17 +1174,34 @@ class NebulaDatabase:
             row = self.conn.execute("SELECT COUNT(*) AS count FROM pools").fetchone()
         return int(row["count"]) if row else 0
 
-    def get_mineable_coins(self, limit: int = 200) -> List[Dict]:
-        """Return coins with a CPU-friendly algorithm, for the mining planner."""
+    def get_mineable_coins(self, limit: int = 200,
+                           algorithms: Optional[List[str]] = None) -> List[Dict]:
+        """Return the coins that a miner can be pointed at.
+
+        A coin is listed when its classification says it is CPU-mineable, or
+        when its stored algorithm is one of the ``algorithms`` keys. The
+        second rule catches a coin whose algorithm a source wrote in its own
+        words, such as "RandomX Variants". A coin without any algorithm is
+        never listed, because no miner command can be built for it.
+        """
+        wanted = {normalize_algorithm(name) for name in (algorithms or [])}
+        wanted.discard("")
         with self._lock:
             rows = self.conn.execute(
                 """SELECT * FROM cryptocurrencies
-                   WHERE classification = 'potentially_cpu_mineable'
-                     AND COALESCE(TRIM(algorithm), '') != ''
-                   ORDER BY name LIMIT ?""",
-                (int(limit),),
+                   WHERE COALESCE(TRIM(algorithm), '') != ''
+                   ORDER BY name"""
             ).fetchall()
-        return [self._row_to_dict(row) for row in rows]
+        coins = []
+        for row in rows:
+            coin = self._row_to_dict(row)
+            if coin["classification"] == "potentially_cpu_mineable":
+                coins.append(coin)
+            elif wanted and normalize_algorithm(coin["algorithm"]) in wanted:
+                coins.append(coin)
+            if len(coins) >= int(limit):
+                break
+        return coins
 
     # ----------------------------------------------------------- coin networks
 

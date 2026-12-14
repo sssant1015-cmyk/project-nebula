@@ -4,6 +4,7 @@ __pycache__/
 nebula.db
 nebula.db-shm
 nebula.db-wal
+nebula.db.bak*
 nebula.log
 .freebuff/
 # Downloaded miner software is never part of the repository.

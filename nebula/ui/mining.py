@@ -21,14 +21,15 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox,
                                QTextEdit, QVBoxLayout, QWidget)
 
 from ..background import TaskWorker
-from ..classification import display_algorithm
-from ..config import CPU_FRIENDLY_ALGORITHMS
+from ..classification import (DISPLAY_ALGORITHMS, display_algorithm,
+                              normalize_algorithm)
+from ..config import CPU_FRIENDLY_ALGORITHMS, POW_ALGORITHMS
 from ..database import NebulaDatabase
 from ..metrics import summarize_output
 from ..miner_install import MINER_RELEASES, MinerInstaller
-from ..mining import (MINER_LABELS, MiningPlan, MiningRunner, resolve_pool_host,
-                      split_pool_scheme,
-                      short_wallet, validate_wallet)
+from ..mining import (MINER_ALGORITHMS, MINER_LABELS, MiningPlan, MiningRunner,
+                      resolve_pool_host, split_pool_scheme, short_wallet,
+                      validate_wallet)
 from ..profitability import ProfitInputs, estimate, fetch_price, unit_multiplier
 from .theme import HudButton
 
@@ -53,8 +54,17 @@ class AddCoinDialog(QDialog):
         self.ticker_edit.setPlaceholderText("Ticker, for example BBC")
         layout.addRow("Ticker:", self.ticker_edit)
 
+        # Every known algorithm is offered, and the box is editable, so a coin
+        # with an algorithm that Nebula does not know can still be added.
         self.algorithm_combo = QComboBox()
-        for key in sorted(CPU_FRIENDLY_ALGORITHMS):
+        self.algorithm_combo.setEditable(True)
+        self.algorithm_combo.setInsertPolicy(QComboBox.NoInsert)
+        self.algorithm_combo.lineEdit().setPlaceholderText(
+            "Pick an algorithm, or type one")
+        keys = (set(CPU_FRIENDLY_ALGORITHMS) | set(POW_ALGORITHMS)
+                | set(DISPLAY_ALGORITHMS)
+                | {key for table in MINER_ALGORITHMS.values() for key in table})
+        for key in sorted(keys, key=lambda name: display_algorithm(name)):
             self.algorithm_combo.addItem(display_algorithm(key), key)
         index = self.algorithm_combo.findData("ghostrider")
         self.algorithm_combo.setCurrentIndex(index if index >= 0 else 0)
@@ -64,8 +74,10 @@ class AddCoinDialog(QDialog):
         self.website_edit.setPlaceholderText("Website (optional)")
         layout.addRow("Website:", self.website_edit)
 
-        note = QLabel("The coin is stored on this computer. Pool names must "
-                      "list this coin before the pool appears.")
+        note = QLabel("The coin is stored on this computer and appears in the "
+                      "plan at once. Type the algorithm if it is not in the "
+                      "list. Pool names must list this coin before the pool "
+                      "appears.")
         note.setWordWrap(True)
         note.setProperty("class", "hint")
         layout.addRow(note)
@@ -82,8 +94,18 @@ class AddCoinDialog(QDialog):
         """Return the name, ticker, algorithm key and website."""
         return (self.name_edit.text().strip(),
                 self.ticker_edit.text().strip().upper(),
-                str(self.algorithm_combo.currentData() or ""),
+                self._algorithm_key(),
                 self.website_edit.text().strip())
+
+    def _algorithm_key(self) -> str:
+        """Return the algorithm that the user picked or typed."""
+        text = self.algorithm_combo.currentText().strip()
+        index = self.algorithm_combo.findText(text)
+        if index >= 0:
+            stored = str(self.algorithm_combo.itemData(index) or "")
+            if stored:
+                return stored
+        return normalize_algorithm(text)
 
 
 class CommandDialog(QDialog):
@@ -434,7 +456,8 @@ class MiningSection(QWidget):
         if not self.database:
             return
         try:
-            self._coins = self.database.get_mineable_coins(200)
+            self._coins = self.database.get_mineable_coins(
+                200, algorithms=self._mineable_algorithms())
         except Exception as exc:  # noqa: BLE001
             logger.error("Could not load mineable coins: %s", exc)
             self._coins = []
@@ -448,6 +471,17 @@ class MiningSection(QWidget):
         self._coin_changed()
         self._load_wallets()
         self._miner_changed()
+
+    @staticmethod
+    def _mineable_algorithms() -> List[str]:
+        """Return the algorithms that this page offers a plan for.
+
+        The page is for processor mining, so it holds the CPU-friendly
+        families. A coin that a source described in its own words, such as
+        "RandomX Variants", is matched through its family name. A manual coin
+        is always listed, whatever algorithm the user typed.
+        """
+        return sorted(CPU_FRIENDLY_ALGORITHMS)
 
     def set_coin(self, coin: Dict) -> None:
         """Select one coin in the planner when it is mineable."""

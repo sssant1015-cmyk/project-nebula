@@ -33,6 +33,24 @@ _ALIASES = {
     "equihash-144-5": "equihash",
     "equihash-125-4": "equihash",
     "eth-ash": "ethash",
+    # Miner spellings that name the same family.
+    "rx": "randomx",
+    "rx-0": "randomx",
+    "randomx-0": "randomx",
+    "cn": "cryptonight",
+    "gr": "ghostrider",
+    # Zephyr Protocol mines with unmodified RandomX, so it is the same family.
+    "zephyr": "randomx",
+    "zephyr-protocol": "randomx",
+    "scrypt-2": "scryptn2",
+    "scrypt2": "scryptn2",
+    "scrypt-n2": "scryptn2",
+    "scryptn-2": "scryptn2",
+    "scrypt-squared": "scryptn2",
+    "yes-power": "yespower",
+    "yespower-r16": "yespowerr16",
+    "yescrypt-r16": "yescryptr16",
+    "yescrypt-r32": "yescryptr32",
 }
 
 # Canonical display spelling for known algorithms.
@@ -73,6 +91,14 @@ DISPLAY_ALGORITHMS = {
     "heavyhash": "HeavyHash",
     "argon2": "Argon2",
     "balloon": "Balloon",
+    "yespower": "YesPower",
+    "yespowerr16": "YesPowerR16",
+    "yescryptr16": "YescryptR16",
+    "yescryptr32": "YescryptR32",
+    "minotaurx": "MinotaurX",
+    "x21s": "X21S",
+    "allium": "Allium",
+    "scryptn2": "ScryptN2",
 }
 
 _POW_WORDS = ("pow", "proof of work", "proof-of-work", "mining", "mineable", "mine-able")
@@ -84,6 +110,12 @@ def normalize_algorithm(value: Optional[str]) -> str:
     if not value:
         return ""
     text = re.sub(r"[^a-z0-9]+", "-", str(value).strip().lower()).strip("-")
+    # A source sometimes names the family and not the algorithm, for example
+    # "RandomX Variants". The family is the part that a miner needs.
+    for suffix in ("-variants", "-variant", "-family", "-algorithms"):
+        if text.endswith(suffix):
+            text = text[: -len(suffix)].strip("-")
+            break
     text = _ALIASES.get(text, text)
     return text
 

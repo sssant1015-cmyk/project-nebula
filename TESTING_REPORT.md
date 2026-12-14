@@ -1,7 +1,27 @@
-# Testing report - Project Nebula 1.1.0
+# Testing report - Project Nebula 1.1.1
 
 Computer used: Windows, 64-bit, Python 3.13, PySide6 6.12.1.
 Date: 2026-12-14.
+
+## 1.1.1 - coin coverage
+
+| Test | Method | Result |
+| --- | --- | --- |
+| Unit tests | `python -m pytest -q` | 158 passed, 22 new for algorithm coverage |
+| Family names | `normalize_algorithm` on "RandomX Variants", "CryptoNight Variants", "Zephyr", "Scrypt^2" | Passed |
+| New CPU algorithms | `classify_coin` on ScryptN2, YesPower, MinotaurX, X21S | All CPU-mineable |
+| XBTX command | Plan with cpuminer-opt | `scryptn2` in the command, no problems |
+| ZEPH command | Plan with XMRig | `rx/0` in the command, no problems |
+| Mining list, full catalogue | 27,165 coins in `nebula.db` | 108 coins, was 48. Zephyr Protocol (ZEPH) and Bitcoin Subsidium (XBTX) present |
+| Existing database upgrade | Start-up migration on a backup copy | 4 curated rows filled, 56 rows reclassified |
+| Add coin dialog | Built the dialog in a headless window | 44 algorithm choices; random text becomes an algorithm key |
+| Packaged 1.1.1 | Silent install, start, close, uninstall | Passed. Fresh database holds 6 curated coins, both new coins in the plan |
+| Portable 1.1.1 | Unpack, start, close | Passed, log shows 1.1.1 |
+
+Not tested: a real mining run; a coin with a VerusHash, Argon2 or Balloon algorithm,
+because the built-in miners cannot run those.
+
+## 1.1.0 - desktop release
 
 ## What was tested
 

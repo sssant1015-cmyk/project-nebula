@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.1.1 - 2026-12-14
+
+A fix release: coins that the catalogue knew only by name can now reach a
+mining plan.
+
+### Fixed
+
+* **Missing coins in the Mining page.** The list held 48 coins on a full
+  catalogue. It now holds 108, because a coin is listed when its algorithm is
+  a CPU family, not only when an earlier classification said so. Zephyr
+  Protocol (ZEPH) and Bitcoin Subsidium (XBTX) are in the list.
+* **Family names in the algorithm field.** A source that writes "RandomX
+  Variants", "CryptoNight Variants" or "kHeavyHash Variants" now gives the
+  family name that a miner understands.
+* **A curated coin is matched when its name differs only in spaces.**
+  "BitcoinSubsidium" from the pool directory is the same coin as "Bitcoin
+  Subsidium". The curated facts fill the empty fields of the stored row, and a
+  vague value such as "Various Algo" is replaced by the real algorithm.
+* **Manual coins appear at once.** A coin that you add by hand is offered in
+  the plan, whatever algorithm you typed. Before, an algorithm that Nebula did
+  not know left the coin out of the list.
+* **The Add coin dialog offers every known algorithm**, and you can type one
+  that is not in the list.
+
+### Added
+
+* CPU algorithms: ScryptN2 (Bitcoin Subsidium), YesPower, YesPowerR16,
+  YescryptR16, YescryptR32, MinotaurX, X21S and Allium.
+* cpuminer-opt flags for those algorithms, plus X11, X16R, Blake2s, Phi1612
+  and Quark. SRBMiner-Multi can be pointed at RandomX coins.
+* Curated coins: Monero (XMR), Zephyr Protocol (ZEPH), Raptoreum (RTM),
+  Verus Coin (VRSC) and Bitcoin Subsidium (XBTX), next to Babacoin (BBC).
+* `reclassify_known_algorithms()` runs at start-up and raises the
+  classification of a coin whose algorithm this release now knows. An
+  existing database is upgraded without a rescan.
+
+### Known issues
+
+* VerusHash, Argon2 and Balloon are CPU algorithms that the three built-in
+  miners cannot run. Those coins are listed, and the plan says that the
+  chosen miner does not support the algorithm. Edit the command to use a
+  miner you installed.
+* A coin with two names in the sources stays two rows, because a shared
+  ticker is not proof that two names are one project.
+
 ## 1.1.0 - 2026-12-14
 
 The first release with the 3D command center and a tested Windows installer.

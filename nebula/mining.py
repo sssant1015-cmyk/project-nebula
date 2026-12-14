@@ -36,14 +36,28 @@ MINER_ALGORITHMS = {
     "cpuminer-opt": {
         "sha256": "sha256d",
         "scrypt": "scrypt",
+        "scryptn2": "scryptn2",
         "yescrypt": "yescrypt",
+        "yescryptr16": "yescryptr16",
+        "yescryptr32": "yescryptr32",
+        "yespower": "yespower",
+        "yespowerr16": "yespowerr16",
         "neoscrypt": "neoscrypt",
         "lyra2z": "lyra2z",
+        "minotaurx": "minotaurx",
+        "x21s": "x21s",
+        "allium": "allium",
+        "x11": "x11",
+        "x16r": "x16r",
+        "blake2s": "blake2s",
+        "phi1612": "phi1612",
+        "quark": "quark",
     },
     # SRBMiner-Multi mines GhostRider on the CPU. Babacoin (BBC) and
     # Raptoreum (RTM) use this algorithm.
     "srbminer": {
         "ghostrider": "ghostrider",
+        "randomx": "randomx",
     },
 }
 

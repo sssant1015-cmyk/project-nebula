@@ -4,7 +4,8 @@
 
 A Windows desktop app that finds CPU-mineable cryptocurrencies from free
 public sources, checks what it found, and helps plan and run a mining session.
-Version 1.1.0 adds a 3D mining command center and a proper Windows installer.
+Version 1.1.1 adds a 3D mining command center, a proper Windows installer
+and a wider coin list for the mining plan.
 
 Python, PySide6, SQLite. No paid API is used. A miner is downloaded only from
 its own official GitHub release, and only after you agree to it.
@@ -27,11 +28,11 @@ its own official GitHub release, and only after you agree to it.
 
 Both files are on the GitHub Releases page:
 
-* `NebulaSetup-1.1.0.exe` – the installer. It installs for the current user
+* `NebulaSetup-1.1.1.exe` – the installer. It installs for the current user
   and needs no administrator rights. It adds a Start menu entry and an
   optional desktop shortcut. The uninstaller removes the program, its database
   and its log.
-* `Nebula-1.1.0-portable-win64.zip` – unpack it anywhere and run `Nebula.exe`.
+* `Nebula-1.1.1-portable-win64.zip` – unpack it anywhere and run `Nebula.exe`.
   The program keeps its database, log and miners in its own folder, so the
   folder can be copied or moved.
 
@@ -43,7 +44,7 @@ miner you installed.
 
 ## Install
 
-To use the program without Python, run `NebulaSetup-1.1.0.exe`. See
+To use the program without Python, run `NebulaSetup-1.1.1.exe`. See
 "Make an installer" below.
 
 To run from source, you need Windows 10 or 11 and Python 3.11 or newer.
@@ -93,7 +94,7 @@ script:
 "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\nebula.iss
 ```
 
-The result is `dist\NebulaSetup-1.1.0.exe`, about 40 MB. It installs the
+The result is `dist\NebulaSetup-1.1.1.exe`, about 40 MB. It installs the
 program for the current user in `%LOCALAPPDATA%\Programs\Nebula`. It needs no
 administrator rights. It adds a Start menu entry and an optional desktop
 shortcut. It leaves out `nebula.db`, `nebula.log` and the `miners` folder from
