@@ -5,10 +5,29 @@ All tunable constants live here so other modules do not hard-code values.
 
 from __future__ import annotations
 
+import os
+import sys
+
 APP_NAME = "Project Nebula"
 APP_VERSION = "1.0.0"
-DATABASE_PATH = "nebula.db"
-LOG_PATH = "nebula.log"
+
+
+def application_dir() -> str:
+    """Return the folder that holds the database, log and miner files.
+
+    A packaged program keeps its files next to Nebula.exe, so the whole
+    folder can be moved or copied. A run from source keeps the current
+    working folder, as before.
+    """
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.abspath(os.getcwd())
+
+
+DATA_DIR = application_dir()
+DATABASE_PATH = os.path.join(DATA_DIR, "nebula.db")
+LOG_PATH = os.path.join(DATA_DIR, "nebula.log")
+MINERS_DIR = os.path.join(DATA_DIR, "miners")
 
 # Timeout for a single discovery source, in seconds.
 SOURCE_TIMEOUT = 45

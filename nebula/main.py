@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import sys
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from .config import APP_NAME, APP_VERSION, DATABASE_PATH, LOG_PATH
 from .database import NebulaDatabase
@@ -44,8 +44,14 @@ def main() -> None:
         if curated or directory:
             logger.info("Added %s curated and %s directory coins",
                         curated, directory)
-    except Exception:
+    except Exception as error:
+        # A windowed program has no console, so show the failure and the log
+        # path instead of exiting silently.
         logger.exception("Could not open the database")
+        QMessageBox.critical(
+            None, APP_NAME,
+            f"Nebula could not open its database.\n\n{error}\n\n"
+            f"The log file is:\n{LOG_PATH}")
         raise
 
     engine = DiscoveryEngine(database)

@@ -156,3 +156,26 @@ Decisions:
 
 Limits: a real mining run is untested here, because no miner was installed.
 Profit does not model difficulty changes, orphan blocks or pool luck.
+
+## Windows build (added 2026-12-14)
+
+`Nebula.spec` builds a windowed, one-folder program in `dist\Nebula`.
+
+Decisions:
+
+1. **A top-level launcher is the entry point.** PyInstaller runs the entry
+   script as `__main__`, and `nebula/main.py` uses relative imports, which
+   fail in that role. `nebula_launcher.py` imports the package first, then
+   calls `main()`.
+2. **Files live next to the program.** `nebula/config.py` gives the database,
+   log and `miners` folder the folder of `Nebula.exe` when the app is frozen,
+   and the current folder when it runs from source. The folder is portable.
+3. **The build is kept small.** `pandas` is optional in `nebula/analytics.py`,
+   so the spec leaves out pandas and the data science stack that its hook
+   pulls in (torch and others). The fallback code runs in the packaged app.
+   The result is about 126 MB and builds in about one minute.
+4. **Small screens get a scroll area.** Each tab sits in a `QScrollArea`, and
+   the window opens at no more than the screen work area, so the app fits a
+   1280x720 screen. The design size stays 1280x820.
+5. **A failed start shows a dialog.** A windowed program has no console, so a
+   database error opens a message box with the log path.

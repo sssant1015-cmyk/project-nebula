@@ -8,3 +8,7 @@ nebula.log
 .freebuff/
 # Downloaded miner software is never part of the repository.
 miners/
+# PyInstaller output and build log.
+dist/
+build/
+build_log.txt

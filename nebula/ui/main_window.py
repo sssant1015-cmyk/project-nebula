@@ -6,8 +6,9 @@ import logging
 from typing import Optional
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QFrame, QLabel, QMainWindow, QStatusBar,
-                               QTabWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QFrame, QLabel, QMainWindow,
+                               QScrollArea, QStatusBar, QTabWidget,
+                               QVBoxLayout, QWidget)
 
 from ..background import DiscoveryWorker, ScanScheduler
 from ..database import NebulaDatabase
@@ -36,7 +37,7 @@ class NebulaMainWindow(QMainWindow):
         self.setWindowTitle(
             "Project Nebula - Universal Cryptocurrency Discovery Engine"
         )
-        self.resize(1280, 820)
+        self._fit_to_screen()
 
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
@@ -71,12 +72,14 @@ class NebulaMainWindow(QMainWindow):
         self.mining = MiningSection(database)
         self.settings = SettingsSection(database)
 
-        self.tabs.addTab(self.overview, "Overview")
-        self.tabs.addTab(self.discover, "Discover")
-        self.tabs.addTab(self.coin_explorer, "Coin Explorer")
-        self.tabs.addTab(self.research, "Research")
+        # The sections need more room than a small screen has. A scroll area
+        # lets the window shrink, and the section scrolls instead.
+        self.tabs.addTab(self._scrolled(self.overview), "Overview")
+        self.tabs.addTab(self._scrolled(self.discover), "Discover")
+        self.tabs.addTab(self._scrolled(self.coin_explorer), "Coin Explorer")
+        self.tabs.addTab(self._scrolled(self.research), "Research")
         self.tabs.addTab(self.mining, "Mining")
-        self.tabs.addTab(self.settings, "Settings")
+        self.tabs.addTab(self._scrolled(self.settings), "Settings")
 
         self.status_bar = QStatusBar()
         self.setStatusBar(self.status_bar)
@@ -99,6 +102,26 @@ class NebulaMainWindow(QMainWindow):
             )
 
         self.refresh_all()
+
+    def _fit_to_screen(self) -> None:
+        """Open at the design size, but never larger than the screen."""
+        width, height = 1280, 820
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            available = screen.availableGeometry()
+            width = min(width, max(900, available.width() - 40))
+            height = min(height, max(600, available.height() - 40))
+        self.resize(width, height)
+        self.setMinimumSize(900, 600)
+
+    @staticmethod
+    def _scrolled(section: QWidget) -> QScrollArea:
+        """Put one section in a scroll area so a small screen still fits."""
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidget(section)
+        return scroll
 
     # --------------------------------------------------------------- actions
 

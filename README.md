@@ -54,8 +54,11 @@ pip install pyinstaller
 pyinstaller Nebula.spec
 ```
 
-The program appears in `dist\Nebula\Nebula.exe`. The `.spec` file includes the
-theme asset.
+The program appears in `dist\Nebula\Nebula.exe`, about 126 MB. Copy the whole
+`dist\Nebula` folder to move the program. The folder keeps `nebula.db`,
+`nebula.log` and downloaded miners next to `Nebula.exe`, so it works from any
+start folder. The `.spec` file includes the theme asset. It leaves pandas out
+of the build, so the analytics code uses its pure-Python fallback.
 
 ## Screens
 

@@ -23,7 +23,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 import httpx
 
-from .config import APP_VERSION
+from .config import APP_VERSION, MINERS_DIR
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +114,7 @@ def safe_extract(zip_path: str, target: str) -> List[str]:
 class MinerInstaller:
     """Download, verify and unpack one miner release."""
 
-    def __init__(self, target_dir: str = "miners") -> None:
+    def __init__(self, target_dir: str = MINERS_DIR) -> None:
         self.target_dir = target_dir
 
     async def install(self, miner: str,

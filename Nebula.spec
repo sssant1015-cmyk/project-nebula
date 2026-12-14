@@ -1,6 +1,9 @@
 # PyInstaller spec for Project Nebula.
 # Build with: pyinstaller Nebula.spec
 # The result is dist\Nebula\Nebula.exe
+#
+# The launcher is a top-level file. PyInstaller runs the entry script as
+# __main__, and a file inside the package cannot use relative imports there.
 
 from pathlib import Path
 
@@ -9,16 +12,39 @@ block_cipher = None
 project = Path(SPECPATH)
 assets = project / "nebula" / "ui" / "assets"
 
+# Large packages that the app never imports. pandas is optional in
+# nebula/analytics.py, so the pure-Python fallback runs instead of packing
+# the data science stack (torch alone is about 380 MB).
+excluded = [
+    "av",
+    "datasets",
+    "IPython",
+    "matplotlib",
+    "numpy",
+    "onnxruntime",
+    "pandas",
+    "PIL",
+    "scipy",
+    "sklearn",
+    "sqlalchemy",
+    "tkinter",
+    "tokenizers",
+    "torch",
+    "torchaudio",
+    "torchvision",
+    "transformers",
+]
+
 a = Analysis(
-    ["nebula/main.py"],
+    ["nebula_launcher.py"],
     pathex=[str(project)],
     binaries=[],
     datas=[(str(assets / "chevron_down.svg"), "nebula/ui/assets")],
-    hiddenimports=["pandas"],
+    hiddenimports=[],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=excluded,
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,
