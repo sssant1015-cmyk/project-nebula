@@ -254,6 +254,12 @@ class MiningSection(QWidget):
         self.download_button.clicked.connect(self._download_miner)
         path_row.addWidget(self.download_button)
         layout.addLayout(path_row)
+
+        av_note = QLabel(
+            "Antivirus programs can remove a miner file after the download.")
+        av_note.setWordWrap(True)
+        av_note.setProperty("class", "hint")
+        layout.addWidget(av_note)
         layout.addStretch(1)
         return group
 

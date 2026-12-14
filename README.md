@@ -90,6 +90,10 @@ them.
 * Miner programs: XMRig (RandomX and CryptoNight), cpuminer-opt (SHA-256,
   Scrypt and older algorithms) and SRBMiner-Multi (GhostRider, used by
   Babacoin (BBC) and Raptoreum (RTM)).
+* Windows Defender and other antivirus programs can remove a miner file
+  after the download, because miner programs look like a threat to them. If
+  the miner file disappears, allow the `miners` folder in your antivirus, or
+  restore the file from quarantine.
 * Only public wallet addresses are stored. Never enter a seed phrase.
 * Starting a miner asks for confirmation and shows the exact command. Mining
   uses electricity and can cost money.
