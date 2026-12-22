@@ -226,6 +226,22 @@ CURATED_COINS = (
             "algorithm of the Verium family."),
         "source": "curated",
     },
+    {
+        "name": "Veinium",
+        "ticker": "VNM",
+        "algorithm": "Multi-algorithm",
+        "consensus": "Proof-of-Work",
+        "website": "https://veinium.org/",
+        "github_repo": "https://github.com/Veinium/veinium",
+        "blockchain_explorer": "https://testnet-explorer.veinium.org/",
+        "description": (
+            "Veinium is a multi-algorithm proof-of-work chain with merged "
+            "mining, on public testnet now. Not mineable yet: mainnet "
+            "launches on 2 January 2027 at 17:00 UTC. No premine, no sale, "
+            "max supply 21,024,000 VNM."),
+        "source": "curated",
+        "mineable": False,
+    },
 )
 
 # Preliminary classification labels.

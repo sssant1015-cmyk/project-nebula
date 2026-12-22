@@ -71,12 +71,30 @@ def test_a_directory_coin_with_a_vague_algorithm_is_listed(db):
     assert any(row["ticker"] == "ZEPH" for row in rows)
 
 
-def test_curated_coins_have_an_algorithm_and_are_offered(db):
+def test_curated_coins_have_an_algorithm_and_are_listed(db):
     assert db.ensure_curated_coins() > 0
-    rows = {row["ticker"]: row for row in db.get_mineable_coins(500)}
+    offered = {row["ticker"]: row for row in db.get_mineable_coins(500)}
+    listed = {row["ticker"]: row for row in db.get_all_coins()}
     for info in CURATED_COINS:
-        assert info["ticker"] in rows, info["ticker"]
-        assert rows[info["ticker"]]["algorithm"] == info["algorithm"]
+        assert info["algorithm"], info["ticker"]
+        assert info["ticker"] in listed, info["ticker"]
+        assert listed[info["ticker"]]["algorithm"] == info["algorithm"]
+        if info.get("mineable", True):
+            assert info["ticker"] in offered, info["ticker"]
+
+
+def test_veinium_is_listed_but_not_mineable_yet(db):
+    assert db.ensure_curated_coins() > 0
+    coin = db.conn.execute(
+        "SELECT * FROM cryptocurrencies WHERE ticker = 'VNM'").fetchone()
+    assert coin is not None
+    assert coin["name"] == "Veinium"
+    assert coin["algorithm"] == "Multi-algorithm"
+    assert coin["consensus"] == "Proof-of-Work"
+    assert coin["classification"] == "potential_pow"
+    assert "Not mineable yet" in coin["description"]
+    assert coin["website"] == "https://veinium.org/"
+    assert all(row["ticker"] != "VNM" for row in db.get_mineable_coins(500))
 
 
 def test_a_curated_coin_fills_the_gaps_of_an_existing_row(db):
