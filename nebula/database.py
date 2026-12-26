@@ -636,6 +636,15 @@ class NebulaDatabase:
             ).fetchall()
         return [self._row_to_dict(row) for row in rows]
 
+    def get_catalogue_coins(self) -> List[Dict]:
+        """Get the rows that a user can browse as coins, newest first.
+
+        A repository source reports projects, not coins, and a project has no
+        ticker. Those rows are not coins, so they stay out of the lists.
+        """
+        return [coin for coin in self.get_all_coins()
+                if str(coin.get("ticker") or "").strip()]
+
     def get_coins_by_classification(self, classification: str) -> List[Dict]:
         """Get coins by classification."""
         with self._lock:
@@ -1222,6 +1231,10 @@ class NebulaDatabase:
         coins = []
         for row in rows:
             coin = self._row_to_dict(row)
+            # A source sometimes stores a repository instead of a coin, and a
+            # coin without a ticker cannot be mined. Keep the list to coins.
+            if not str(coin.get("ticker") or "").strip():
+                continue
             if coin["classification"] == "potentially_cpu_mineable":
                 coins.append(coin)
             elif wanted and normalize_algorithm(coin["algorithm"]) in wanted:

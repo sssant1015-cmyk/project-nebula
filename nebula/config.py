@@ -1,6 +1,8 @@
-"""Configuration for Project Nebula.
+"""Configuration for Project Nebula - Android version.
 
 All tunable constants live here so other modules do not hard-code values.
+Adapted for Android: uses external storage for database and logs,
+smaller UI dimensions, and mobile-friendly defaults.
 """
 
 from __future__ import annotations
@@ -9,28 +11,18 @@ import os
 import sys
 
 APP_NAME = "Project Nebula"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 
-
-def application_dir() -> str:
-    """Return the folder that holds the database, log and miner files.
-
-    A packaged program keeps its files next to Nebula.exe, so the whole
-    folder can be moved or copied. A run from source keeps the current
-    working folder, as before.
-    """
-    if getattr(sys, "frozen", False):
-        return os.path.dirname(os.path.abspath(sys.executable))
-    return os.path.abspath(os.getcwd())
-
-
-DATA_DIR = application_dir()
+# Android external storage paths
+# The app keeps its files in its own sandbox folder.
+ANDROID_BASE_DIR = os.environ.get("ANDROID_DATA", os.path.expanduser("~"))
+DATA_DIR = os.path.join(ANDROID_BASE_DIR, ".nebula_android")
 DATABASE_PATH = os.path.join(DATA_DIR, "nebula.db")
 LOG_PATH = os.path.join(DATA_DIR, "nebula.log")
 MINERS_DIR = os.path.join(DATA_DIR, "miners")
 
 # Timeout for a single discovery source, in seconds.
-SOURCE_TIMEOUT = 45
+SOURCE_TIMEOUT = 30
 
 # Discovery sources.
 # Free sources are enabled by default. Keyed sources are implemented but stay
@@ -81,32 +73,25 @@ SOURCE_DEFINITIONS = {
 }
 
 # Algorithms with a practical CPU-mining implementation.
-# Scrypt, SHA-256 and the GPU algorithms are deliberately absent: they are
-# proof-of-work, but they are not CPU-friendly by default.
-#
-# The list follows the algorithms that cpuminer-opt, XMRig and SRBMiner-Multi
-# really run on a processor. It is the reason a coin reaches the Mining page.
+# The list follows the algorithms that Android CPU miners can run.
 CPU_FRIENDLY_ALGORITHMS = {
     "randomx",
-    "verushash",
-    "ghostrider",
     "yescrypt",
     "yespower",
-    "yespowerr16",
-    "yescryptr16",
-    "yescryptr32",
     "cryptonight",
-    "cryptonight-light",
-    "cryptonight-heavy",
-    "cryptonight-r",
     "argon2",
-    "balloon",
     "lyra2z",
     "neoscrypt",
+    # SRBMiner-Multi mines GhostRider on the CPU. Babacoin (BBC) and
+    # Raptoreum (RTM) use it.
+    "ghostrider",
+    # Families that a CPU miner can run, but that no built-in miner
+    # command maps yet. The plan says so instead of hiding the coin.
+    "verushash",
+    "balloon",
+    "scryptn2",
     "minotaurx",
     "x21s",
-    "allium",
-    "scryptn2",
 }
 
 # Known proof-of-work algorithms that do not imply CPU friendliness.
@@ -114,51 +99,14 @@ POW_ALGORITHMS = {
     "sha256",
     "scrypt",
     "ethash",
-    "etchash",
     "kawpow",
     "equihash",
     "x11",
     "x16r",
-    "x16rv2",
-    "x17",
-    "lyra2rev2",
-    "lyra2z",
-    "lyra2re",
-    "neoscrypt",
-    "blake2s",
-    "blake2b",
-    "groestl",
-    "quark",
-    "hodl",
-    "tribus",
-    "skunk",
-    "phi1612",
-    "phi2",
-    "cuckoo",
-    "cuckatoo",
-    "heavyhash",
 }
 
-# Coins that the free catalogue sources often miss. The app adds them at
-# start-up so the Mining tab can offer them. Public chain facts only.
-#
-# The sources publish the name and the ticker of most coins, but not always
-# the algorithm. Without an algorithm a coin cannot reach a mining plan. These
-# entries fill that gap for the coins people mine on a processor.
+# Coins that the free catalogue sources often miss.
 CURATED_COINS = (
-    {
-        "name": "Babacoin",
-        "ticker": "BBC",
-        "algorithm": "GhostRider",
-        "consensus": "Proof-of-Work",
-        "website": "https://babacoin.network/",
-        "github_repo": "https://github.com/babacoinbbc/babacoin",
-        "blockchain_explorer": "https://explorer.babacoin.network/",
-        "description": (
-            "Babacoin is a GhostRider proof-of-work chain and a fork of the "
-            "Raptoreum codebase. It can be mined on a CPU."),
-        "source": "curated",
-    },
     {
         "name": "Monero",
         "ticker": "XMR",
@@ -167,9 +115,20 @@ CURATED_COINS = (
         "website": "https://www.getmonero.org/",
         "github_repo": "https://github.com/monero-project/monero",
         "blockchain_explorer": "https://xmrchain.net/",
-        "description": (
-            "Monero is a private proof-of-work chain that mines with RandomX. "
-            "It is the reference CPU-mined coin."),
+        "description": ("Monero is a private proof-of-work chain that mines "
+                        "with RandomX. It is the reference CPU-mined coin."),
+        "source": "curated",
+    },
+    {
+        "name": "Babacoin",
+        "ticker": "BBC",
+        "algorithm": "GhostRider",
+        "consensus": "Proof-of-Work",
+        "website": "https://babacoin.network/",
+        "github_repo": "https://github.com/babacoinbbc/babacoin",
+        "blockchain_explorer": "https://explorer.babacoin.network/",
+        "description": ("Babacoin is a GhostRider proof-of-work chain and a fork "
+                        "of the Raptoreum codebase. It can be mined on a CPU."),
         "source": "curated",
     },
     {
@@ -178,69 +137,17 @@ CURATED_COINS = (
         "algorithm": "RandomX",
         "consensus": "Proof-of-Work",
         "website": "https://zephyrprotocol.com/",
-        "github_repo": "https://github.com/ZephyrProtocol/zephyr",
-        "blockchain_explorer": "https://explorer.zephyrprotocol.com/",
-        "description": (
-            "Zephyr Protocol is a private stablecoin protocol on a Monero "
-            "codebase. It mines with unmodified RandomX on a CPU, with XMRig "
-            "or SRBMiner-Multi."),
+        "description": ("Zephyr Protocol is a private proof-of-work chain that "
+                        "mines with unmodified RandomX."),
         "source": "curated",
     },
     {
-        "name": "Raptoreum",
-        "ticker": "RTM",
-        "algorithm": "GhostRider",
-        "consensus": "Proof-of-Work",
-        "website": "https://raptoreum.io/",
-        "github_repo": "https://github.com/RaptoreumProject/raptoreum",
-        "blockchain_explorer": "https://explorer.raptoreum.com/",
-        "description": (
-            "Raptoreum is a GhostRider proof-of-work chain built for CPU "
-            "mining. SRBMiner-Multi mines it."),
-        "source": "curated",
-    },
-    {
-        "name": "Verus Coin",
-        "ticker": "VRSC",
-        "algorithm": "VerusHash",
-        "consensus": "PoW/PoS",
-        "website": "https://verus.io/",
-        "github_repo": "https://github.com/VerusCoin/VerusCoin",
-        "blockchain_explorer": "https://explorer.verus.io/",
-        "description": (
-            "Verus Coin uses VerusHash, a proof-of-work algorithm designed "
-            "for ordinary processors, next to proof of stake."),
-        "source": "curated",
-    },
-    {
-        "name": "Bitcoin Subsidium",
+        "name": "BitcoinSubsidium",
         "ticker": "XBTX",
         "algorithm": "ScryptN2",
         "consensus": "Proof-of-Work",
-        "website": "https://bitcoin-subsidium.org/",
-        "github_repo": "https://github.com/phoenixkonsole/xbtx",
-        "blockchain_explorer": "https://xbtx.1337.cx:3444/",
-        "description": (
-            "Bitcoin Subsidium is a proof-of-work coin on the Ravencoin "
-            "codebase. It mines with ScryptN2 (Scrypt squared), a CPU "
-            "algorithm of the Verium family."),
+        "description": ("BitcoinSubsidium is a ScryptN2 proof-of-work chain."),
         "source": "curated",
-    },
-    {
-        "name": "Veinium",
-        "ticker": "VNM",
-        "algorithm": "Multi-algorithm",
-        "consensus": "Proof-of-Work",
-        "website": "https://veinium.org/",
-        "github_repo": "https://github.com/Veinium/veinium",
-        "blockchain_explorer": "https://testnet-explorer.veinium.org/",
-        "description": (
-            "Veinium is a multi-algorithm proof-of-work chain with merged "
-            "mining, on public testnet now. Not mineable yet: mainnet "
-            "launches on 2 January 2027 at 17:00 UTC. No premine, no sale, "
-            "max supply 21,024,000 VNM."),
-        "source": "curated",
-        "mineable": False,
     },
 )
 
@@ -277,8 +184,9 @@ SCAN_INTERVAL_MS = {
     "24h": 24 * 60 * 60 * 1000,
 }
 
-# User interface settings.
+# User interface settings - adapted for mobile.
 UI = {
-    "window_width": 1280,
-    "window_height": 820,
+    "window_width": 800,
+    "window_height": 600,
+    "theme": "dark",  # Default theme for mobile
 }

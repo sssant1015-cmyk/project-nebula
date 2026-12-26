@@ -1,9 +1,10 @@
-"""Entry point for the packaged Windows program.
+"""Start the desktop app from a packaged Windows build.
 
-PyInstaller runs this file as ``__main__``. A module inside the package cannot
-use its relative imports in that role, so the launcher imports the package
-first and then starts the app.
+The package uses relative imports, so a build tool needs one plain script to
+start. Running this file from the repository also works.
 """
+
+from __future__ import annotations
 
 from nebula.main import main
 

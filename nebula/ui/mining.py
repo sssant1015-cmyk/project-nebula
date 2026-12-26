@@ -14,7 +14,8 @@ import uuid
 from typing import Dict, List, Optional
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox,
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog,
+                               QDialogButtonBox,
                                QDoubleSpinBox, QFileDialog, QFormLayout,
                                QGridLayout, QGroupBox, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QMessageBox,
@@ -167,6 +168,10 @@ class MiningSection(QWidget):
         # One draft has one reference, so a double click cannot charge twice.
         self._fee_reference = uuid.uuid4().hex
         self._init_ui()
+        self._filter_timer = QTimer(self)
+        self._filter_timer.setSingleShot(True)
+        self._filter_timer.setInterval(150)
+        self._filter_timer.timeout.connect(self._fill_coin_combo)
         self._log_timer = QTimer(self)
         self._log_timer.setInterval(700)
         self._log_timer.timeout.connect(self._refresh_log)
@@ -221,6 +226,14 @@ class MiningSection(QWidget):
         layout = QVBoxLayout(group)
 
         form = QFormLayout()
+        self.coin_filter = QLineEdit()
+        self.coin_filter.setPlaceholderText(
+            "Type part of a name or ticker, for example monero or xmr")
+        self.coin_filter.setClearButtonEnabled(True)
+        self.coin_filter.textChanged.connect(self._on_coin_filter_changed)
+        self.coin_filter.returnPressed.connect(self._coin_filter_return)
+        form.addRow("Find coin:", self.coin_filter)
+
         coin_row = QHBoxLayout()
         coin_row.setSpacing(8)
         self.coin_combo = QComboBox()
@@ -230,6 +243,11 @@ class MiningSection(QWidget):
         self.add_coin_button.clicked.connect(self._add_coin)
         coin_row.addWidget(self.add_coin_button)
         form.addRow("Coin:", coin_row)
+
+        self.coin_hint = QLabel("")
+        self.coin_hint.setWordWrap(True)
+        self.coin_hint.setProperty("class", "hint")
+        form.addRow("", self.coin_hint)
 
         self.pool_combo = QComboBox()
         self.pool_combo.setEditable(True)
@@ -261,6 +279,29 @@ class MiningSection(QWidget):
         self.save_wallet_button.clicked.connect(self._save_wallet)
         wallet_row.addWidget(self.save_wallet_button)
         layout.addLayout(wallet_row)
+
+        wallet_note = QLabel(
+            "Nebula never asks for a private key. Paste only a public "
+            "address that the pool can pay.")
+        wallet_note.setWordWrap(True)
+        wallet_note.setProperty("class", "hint")
+        layout.addWidget(wallet_note)
+
+        copy_row = QHBoxLayout()
+        copy_row.setSpacing(8)
+        self.copy_ticker_button = HudButton("Copy ticker")
+        self.copy_pool_button = HudButton("Copy pool address")
+        self.copy_wallet_button = HudButton("Copy wallet")
+        for button, field in ((self.copy_ticker_button, "ticker"),
+                              (self.copy_pool_button, "pool"),
+                              (self.copy_wallet_button, "wallet")):
+            button.setProperty("class", "copy")
+            button.setToolTip("Copy this text to the clipboard")
+            button.clicked.connect(
+                lambda _checked=False, key=field: self._copy_plan_text(key))
+            copy_row.addWidget(button)
+        copy_row.addStretch(1)
+        layout.addLayout(copy_row)
 
         settings_form = QFormLayout()
         self.worker_edit = QLineEdit("nebula")
@@ -503,37 +544,103 @@ class MiningSection(QWidget):
         if not self.database:
             return
         try:
-            self._coins = self.database.get_mineable_coins(
-                200, algorithms=self._mineable_algorithms())
+            coins = self.database.get_catalogue_coins()
         except Exception as exc:  # noqa: BLE001
-            logger.error("Could not load mineable coins: %s", exc)
-            self._coins = []
-        self.coin_combo.blockSignals(True)
-        self.coin_combo.clear()
-        for coin in self._coins:
-            self.coin_combo.addItem(
-                f"{coin['name']} ({coin['ticker']}) - {coin['algorithm']}",
-                coin["id"])
-        self.coin_combo.blockSignals(False)
-        self._coin_changed()
+            logger.error("Could not load the coin list: %s", exc)
+            coins = []
+        # A coin whose algorithm Nebula knows comes first, because only those
+        # can build a command today.
+        self._coins = sorted(
+            coins,
+            key=lambda coin: (not str(coin.get("algorithm") or "").strip(),
+                              str(coin.get("name") or "").lower()))
+        self._fill_coin_combo(force=True)
         self._load_wallets()
         self._miner_changed()
         self.refresh_fees()
 
     @staticmethod
-    def _mineable_algorithms() -> List[str]:
-        """Return the algorithms that this page offers a plan for.
+    def _coin_label(coin: Dict) -> str:
+        """Return the text of one coin in the Coin field."""
+        label = f"{coin['name']} ({coin['ticker']})"
+        algorithm = str(coin.get("algorithm") or "").strip()
+        if algorithm:
+            label += f" - {algorithm}"
+        return label
 
-        The page is for processor mining, so it holds the CPU-friendly
-        families. A coin that a source described in its own words, such as
-        "RandomX Variants", is matched through its family name. A manual coin
-        is always listed, whatever algorithm the user typed.
+    def _matching_coins(self) -> List[Dict]:
+        """Return the coins that match the text in the Find field."""
+        text = self.coin_filter.text().strip().lower()
+        if not text:
+            return self._coins
+        return [coin for coin in self._coins
+                if text in str(coin.get("name") or "").lower()
+                or text in str(coin.get("ticker") or "").lower()]
+
+    def _on_coin_filter_changed(self, _text: str) -> None:
+        """Narrow the Coin field after the user stops typing for a moment."""
+        self._filter_timer.start()
+
+    def _coin_filter_return(self) -> None:
+        """Enter in the Find field: show the matches now and go to the list."""
+        self._filter_timer.stop()
+        self._fill_coin_combo()
+        self.coin_combo.setFocus()
+
+    def _fill_coin_combo(self, force: bool = False) -> None:
+        """Fill the Coin field from the coins that match the Find text.
+
+        The field keeps its coin when the new text still shows it, so a half
+        typed name does not drop the plan that is on screen.
         """
-        return sorted(CPU_FRIENDLY_ALGORITHMS)
+        shown = self._matching_coins()
+        previous = self.coin_combo.currentData()
+        self.coin_combo.blockSignals(True)
+        self.coin_combo.clear()
+        for coin in shown:
+            self.coin_combo.addItem(self._coin_label(coin), coin["id"])
+        if not shown:
+            self.coin_combo.addItem("No coin matches that text", None)
+        index = self.coin_combo.findData(previous)
+        self.coin_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.coin_combo.blockSignals(False)
+        self._update_coin_hint(len(shown))
+        if force or self.coin_combo.currentData() != previous:
+            self._coin_changed()
+
+    def _update_coin_hint(self, shown: Optional[int] = None) -> None:
+        """Say how many coins are listed, and which ones can build a command."""
+        total = len(self._coins)
+        if not total:
+            self.coin_hint.setText(
+                "The catalogue is empty. Run a scan on the Command Center, or "
+                "use Add coin.")
+            return
+        if shown is not None and shown < total:
+            self.coin_hint.setText(
+                f"{shown:,} of {total:,} coins match. Add more words to "
+                "narrow the list, or clear the Find field to see them all.")
+            return
+        known = sum(1 for coin in self._coins
+                    if str(coin.get("algorithm") or "").strip())
+        text = f"All {total:,} coins from Coin Explorer are in this list."
+        if known:
+            text += (f" Nebula can build a command for {known:,} of them, "
+                     "because only those have an algorithm. Run Fetch details "
+                     "in Coin Explorer to fill the algorithm of a coin.")
+        else:
+            text += (" No coin has an algorithm yet, so no command can be "
+                     "built. Run Fetch details in Coin Explorer, or use Add "
+                     "coin.")
+        self.coin_hint.setText(text)
 
     def set_coin(self, coin: Dict) -> None:
-        """Select one coin in the planner when it is mineable."""
-        index = self.coin_combo.findData(coin.get("id"))
+        """Select one coin in the planner, even when the Find field hides it."""
+        coin_id = coin.get("id")
+        if self.coin_combo.findData(coin_id) < 0:
+            self.coin_filter.clear()
+            self._fill_coin_combo()
+        index = self.coin_combo.findData(coin_id)
         if index < 0:
             return
         self.coin_combo.setCurrentIndex(index)
@@ -552,6 +659,9 @@ class MiningSection(QWidget):
         self.wallet_combo.clear()
         self._pool_hosts.clear()
         if not coin or not self.database:
+            # A filter with no match leaves no coin, so the plan must say so
+            # instead of keeping the words of the last coin.
+            self._build_command()
             return
         for pool in self.database.get_pools_for_ticker(
                 coin.get("ticker", ""), coin.get("name", ""), 25):
@@ -880,6 +990,23 @@ class MiningSection(QWidget):
         else:
             self.plan_status.setText("The plan looks ready. Check the address.")
 
+    def _copy_plan_text(self, field: str) -> None:
+        """Copy one part of the plan, such as the wallet, to the clipboard."""
+        plan = self._plan()
+        texts = {
+            "ticker": plan.ticker,
+            "pool": self._pool_display() or plan.pool_host,
+            "wallet": plan.wallet,
+        }
+        labels = {"ticker": "Ticker", "pool": "Pool address",
+                  "wallet": "Wallet address"}
+        text = texts.get(field, "")
+        if not text:
+            self.plan_status.setText("There is nothing to copy yet.")
+            return
+        QApplication.clipboard().setText(text)
+        self.plan_status.setText(f"{labels.get(field, 'Text')} copied.")
+
     def _start_mining(self) -> None:
         plan = self._plan()
         problems = plan.problems()
@@ -887,13 +1014,26 @@ class MiningSection(QWidget):
             self.plan_status.setText(problems[0])
             QMessageBox.warning(self, "Mining plan", "\n".join(problems))
             return
-        answer = QMessageBox.question(
-            self, "Start mining?",
-            "This starts a real miner on this computer and uses electricity.\n\n"
-            f"{plan.command_text()}\n\n"
-            "Check the pool, the wallet and the miner file first.",
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-        if answer != QMessageBox.Yes:
+        # Show the plan in short lines, so the user can check it before yes.
+        miner = MINER_LABELS.get(str(plan.miner or ""),
+                                 str(plan.miner or "-"))
+        _scheme, bare_host = split_pool_scheme(plan.pool_host)
+        box = QMessageBox(self)
+        box.setWindowTitle("Start mining?")
+        box.setIcon(QMessageBox.Question)
+        box.setText("Start this miner on this computer?")
+        box.setInformativeText(
+            f"Coin: {plan.coin_name} ({plan.ticker})\n"
+            f"Pool: {plan.pool_host}:{plan.pool_port}\n"
+            f"Wallet: {short_wallet(plan.wallet)}\n"
+            f"Miner: {miner}, {plan.threads} threads\n"
+            f"Pool page: https://{bare_host}\n\n"
+            "This starts a real miner and uses electricity. Check the pool "
+            "page, the wallet and the miner file first.")
+        box.setDetailedText(plan.command_text())
+        box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+        box.setDefaultButton(QMessageBox.No)
+        if box.exec() != QMessageBox.Yes:
             return
         key = (str(self.pool_combo.currentData() or ""),
                self.port_edit.text().strip())

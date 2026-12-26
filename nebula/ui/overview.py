@@ -14,6 +14,19 @@ from .theme import HudButton, add_shadow
 
 logger = logging.getLogger(__name__)
 
+# One short line per card, so the number has a clear meaning.
+CARD_HELP = {
+    "total": "Every coin in the local database.",
+    "pow": "Coins that a source says use proof of work.",
+    "cpu": "Coins that may run on a normal processor. A score, not a "
+           "promise.",
+    "pools": "Mining pools in the local directory. Refresh them in Research.",
+    "details": "Coins that hold at least one detail record.",
+    "verified": "Coins whose facts were checked against public sources.",
+    "recent": "Coins added to the database in the last 7 days.",
+    "scan": "The time of the last finished discovery scan.",
+}
+
 
 class OverviewSection(QWidget):
     """Overview section showing discovery statistics."""
@@ -36,6 +49,7 @@ class OverviewSection(QWidget):
         cards_layout.setSpacing(14)
 
         self._values: Dict[str, QLabel] = {}
+        self._notes: Dict[str, QLabel] = {}
         cards = [
             ("total", "Total coins", 0, 0, 1, 1),
             ("pow", "Proof-of-work coins", 0, 1, 1, 1),
@@ -62,12 +76,24 @@ class OverviewSection(QWidget):
             card_layout.setSpacing(4)
             card_layout.addWidget(label)
             card_layout.addWidget(value)
+            note = QLabel("")
+            note.setProperty("class", "hint")
+            note.setWordWrap(True)
+            note.setVisible(False)
+            card_layout.addWidget(note)
             cards_layout.addWidget(card, row, column, row_span, column_span)
             self._values[key] = value
+            self._notes[key] = note
+            help_text = CARD_HELP.get(key, "")
+            if help_text:
+                card.setToolTip(help_text)
+                label.setToolTip(help_text)
+                value.setToolTip(help_text)
 
         for column in range(3):
             cards_layout.setColumnStretch(column, 1)
         page.addLayout(cards_layout)
+        page.addWidget(self._build_last_scan())
 
         howto = QGroupBox("How to use Nebula")
         howto_layout = QVBoxLayout(howto)
@@ -80,6 +106,26 @@ class OverviewSection(QWidget):
         howto_layout.addWidget(howto_text)
         page.addWidget(howto)
         page.addStretch(1)
+
+    def _build_last_scan(self) -> QFrame:
+        """Build the card that keeps the summary of the last scan."""
+        card = QFrame()
+        card.setObjectName("statCard")
+        add_shadow(card, blur=22, offset_y=6, alpha=110)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(4)
+        title = QLabel("LAST SCAN")
+        title.setProperty("class", "stat-label")
+        layout.addWidget(title)
+        self.last_scan_label = QLabel("No scan recorded yet.")
+        self.last_scan_label.setWordWrap(True)
+        layout.addWidget(self.last_scan_label)
+        self.last_scan_note = QLabel("Open Settings and choose Scan Now.")
+        self.last_scan_note.setProperty("class", "hint")
+        self.last_scan_note.setWordWrap(True)
+        layout.addWidget(self.last_scan_note)
+        return card
 
     def _build_hero(self) -> QFrame:
         """Build the welcome card at the top of the page."""
@@ -98,6 +144,9 @@ class OverviewSection(QWidget):
         top_row.addStretch(1)
         self.status_pill = QLabel("Local data")
         self.status_pill.setObjectName("statusPill")
+        self.status_pill.setToolTip(
+            "Every number comes from the database on this computer. "
+            "No account and no cloud.")
         top_row.addWidget(self.status_pill, 0, Qt.AlignTop)
         layout.addLayout(top_row)
 
@@ -127,35 +176,80 @@ class OverviewSection(QWidget):
         self._update_stats()
 
     def _update_stats(self) -> None:
-        """Update statistics from the database."""
+        """Update statistics from the database.
+
+        Each card reads its own number, so one failed query marks one card
+        and keeps the other numbers.
+        """
+        if not self.database:
+            return
+        database = self.database
+        readers = {
+            "total": lambda: str(database.count_coins()),
+            "pow": lambda: str(database.get_classification_stats().get(
+                "Potential Proof-of-Work", 0)),
+            "cpu": lambda: str(database.get_classification_stats().get(
+                "Potentially CPU-mineable", 0)),
+            # Count in SQL: loading every recent row just to count it is slow.
+            "recent": lambda: str(database.count_recent_coins(7)),
+            "details": lambda: str(database.count_details()),
+            "verified": lambda: str(database.count_verified_coins()),
+            "pools": lambda: str(database.count_pools()),
+            "scan": self._last_scan_time,
+        }
+        for key, reader in readers.items():
+            self._set_card(key, reader)
+        self._update_last_scan()
+
+    def _set_card(self, key: str, reader) -> None:
+        """Fill one card, or mark only that card when its query fails."""
+        value = self._values[key]
+        note = self._notes[key]
+        try:
+            text = str(reader())
+        except Exception as exc:  # noqa: BLE001 - one card only
+            logger.error("Could not load the %s card: %s", key, exc)
+            value.setText("-")
+            value.setToolTip(f"Could not load: {exc}")
+            note.setText("Could not load this number. Choose Refresh "
+                         "statistics to try again.")
+            note.setVisible(True)
+            return
+        value.setText(text)
+        value.setToolTip(CARD_HELP.get(key, ""))
+        note.setVisible(False)
+
+    def _last_scan_time(self) -> str:
+        """Return the time of the last scan, or the word Never."""
+        if not self.database:
+            return "Never"
+        last_scan = self.database.get_last_scan()
+        if not last_scan:
+            return "Never"
+        return str(last_scan)[:19].replace("T", " ")
+
+    def _update_last_scan(self) -> None:
+        """Show the summary of the last scan, with its time."""
         if not self.database:
             return
         try:
-            self._values["total"].setText(str(self.database.count_coins()))
-
-            stats = self.database.get_classification_stats()
-            self._values["pow"].setText(
-                str(stats.get("Potential Proof-of-Work", 0)))
-            self._values["cpu"].setText(
-                str(stats.get("Potentially CPU-mineable", 0)))
-
-            # Count in SQL: loading every recent row just to count it is slow.
-            self._values["recent"].setText(
-                str(self.database.count_recent_coins(7)))
-
-            self._values["details"].setText(
-                str(self.database.count_details()))
-            self._values["verified"].setText(
-                str(self.database.count_verified_coins()))
-            self._values["pools"].setText(str(self.database.count_pools()))
-
-            last_scan = self.database.get_last_scan()
-            if last_scan:
-                self._values["scan"].setText(
-                    last_scan[:19].replace("T", " "))
-            else:
-                self._values["scan"].setText("Never")
-        except Exception as exc:  # noqa: BLE001 - keep the UI alive
-            logger.error("Error updating overview stats: %s", exc)
-            for value in self._values.values():
-                value.setText("Error")
+            runs = self.database.get_scan_runs(1)
+        except Exception as exc:  # noqa: BLE001 - the page must stay open
+            logger.error("Could not load the last scan: %s", exc)
+            self.last_scan_label.setText("Could not load the last scan.")
+            self.last_scan_note.setText(str(exc))
+            return
+        if not runs:
+            self.last_scan_label.setText("No scan recorded yet.")
+            self.last_scan_note.setText("Open Settings and choose Scan Now.")
+            return
+        run = runs[0]
+        self.last_scan_label.setText(
+            f"New coins: {int(run.get('coins_new') or 0):,}.  "
+            f"Merged records: {int(run.get('coins_merged') or 0):,}.  "
+            f"Sources that did not answer: "
+            f"{int(run.get('failed_sources') or 0)}.")
+        when = str(run.get("finished_at") or "").replace("T", " ")[:19]
+        self.last_scan_note.setText(
+            f"Finished {when or 'at an unknown time'} "
+            f"({run.get('trigger') or 'manual'} scan).")

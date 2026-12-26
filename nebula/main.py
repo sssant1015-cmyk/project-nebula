@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import sys
 
 from PySide6.QtWidgets import QApplication, QMessageBox
@@ -16,6 +17,10 @@ from .ui.theme import apply_theme
 
 def setup_logging() -> None:
     """Set up application logging."""
+    # A fresh install has no data folder yet, and the log file needs one.
+    folder = os.path.dirname(LOG_PATH)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",

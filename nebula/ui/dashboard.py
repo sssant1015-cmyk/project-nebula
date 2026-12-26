@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QFrame, QGridLayout,
                                QWidget)
 
 from ..classification import display_algorithm
+from ..config import CURATED_COINS
 from ..database import NebulaDatabase
 from ..metrics import (SystemMonitor, energy_from_hashrate, format_hashrate,
                        format_percent, format_uptime)
@@ -106,6 +107,7 @@ class DashboardSection(QWidget):
     """Live mining dashboard with 3D elements."""
 
     open_mining = Signal()
+    first_scan = Signal()
 
     def __init__(self, database: Optional[NebulaDatabase] = None,
                  mining: Optional[QWidget] = None) -> None:
@@ -114,6 +116,8 @@ class DashboardSection(QWidget):
         self.mining = mining
         self.system = SystemMonitor()
         self._algorithms: List[str] = []
+        # "Later" hides the welcome card until the next start.
+        self._first_run_hidden = False
         self._init_ui()
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
@@ -130,6 +134,8 @@ class DashboardSection(QWidget):
         page.setSpacing(14)
 
         page.addLayout(self._build_header())
+        self.first_run_card = self._build_first_run()
+        page.addWidget(self.first_run_card)
         page.addLayout(self._build_hero_row())
         page.addLayout(self._build_stat_row())
         page.addLayout(self._build_detail_row())
@@ -160,6 +166,73 @@ class DashboardSection(QWidget):
         self.console_button.clicked.connect(self.open_mining.emit)
         row.addWidget(self.console_button, 0, Qt.AlignVCenter)
         return row
+
+    def _build_first_run(self) -> QFrame:
+        """Build the short card that a new user sees before the first scan."""
+        card = QFrame()
+        card.setObjectName("heroCard")
+        add_shadow(card, blur=30, offset_y=8, alpha=130)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(26, 20, 26, 20)
+        layout.setSpacing(8)
+
+        title = QLabel("Welcome to Nebula")
+        title.setObjectName("pageTitle")
+        layout.addWidget(title)
+
+        text = QLabel(
+            "Nebula finds public coin data and keeps it in a database on this "
+            "computer. It also helps you plan CPU mining. No scan has run yet, "
+            "so the coin list holds only a few starter coins. Run one scan to "
+            "fill it.")
+        text.setObjectName("pageSubtitle")
+        text.setWordWrap(True)
+        layout.addWidget(text)
+
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        self.first_scan_button = HudButton("Run the first scan")
+        self.first_scan_button.setProperty("accent", True)
+        self.first_scan_button.clicked.connect(self._on_first_scan)
+        row.addWidget(self.first_scan_button)
+
+        self.first_later_button = HudButton("Later")
+        self.first_later_button.setToolTip("Hide this card until the next start")
+        self.first_later_button.clicked.connect(self._hide_first_run)
+        row.addWidget(self.first_later_button)
+        row.addStretch(1)
+        layout.addLayout(row)
+        return card
+
+    def _on_first_scan(self) -> None:
+        """Hide the card and ask the main window to start a scan."""
+        self._hide_first_run()
+        self.first_scan.emit()
+
+    def _hide_first_run(self) -> None:
+        """Hide the welcome card for the rest of this session."""
+        self._first_run_hidden = True
+        self.first_run_card.setVisible(False)
+
+    def _update_first_run(self) -> None:
+        """Show the welcome card only before the first scan."""
+        if self._first_run_hidden:
+            self.first_run_card.setVisible(False)
+            return
+        self.first_run_card.setVisible(self._is_first_run())
+
+    def _is_first_run(self) -> bool:
+        """True when no scan has run, so the catalogue is still the starter set."""
+        if self.database is None:
+            return False
+        try:
+            # This returns an empty string when no scan is recorded.
+            if self.database.get_last_scan():
+                return False
+            return self.database.count_coins() <= len(CURATED_COINS)
+        except Exception as error:  # noqa: BLE001 - the page must not break
+            logger.error("Could not read the first-run state: %s", error)
+            return False
 
     def _build_hero_row(self) -> QHBoxLayout:
         row = QHBoxLayout()
@@ -369,6 +442,7 @@ class DashboardSection(QWidget):
             self._fill_algorithms()
         if self.database is not None:
             self._fill_history()
+        self._update_first_run()
         self.tick()
 
     def _fill_history(self) -> None:

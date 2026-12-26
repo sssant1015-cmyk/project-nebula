@@ -1,0 +1,32 @@
+[build-system]
+requires = ["briefcase>=0.4.0"]
+build-backend = "briefcase.build.backend"
+
+[project]
+name = "Nebula"
+version = "1.3.0"
+description = "Project Nebula"
+requires-python = ">=3.11"
+license = "MIT"
+
+[tool.briefcase]
+bundle = "Nebula"
+
+[tool.briefcase.app.Nebula]
+title = "Nebula"
+domain = "com.anthony"
+bundle = "Nebula"
+sources = ["Nebula"]
+include = ["**"]
+exclude = []
+license-files = ["LICENSE"]
+
+[tool.briefcase.app.Nebula.android]
+app_name = "Nebula"
+requires = [
+    "toga-android~=0.6.0",
+]
+base_theme = "Theme.Material3.DayNight"
+build_gradle_dependencies = [
+    "com.google.android.material:material:1.13.0",
+]

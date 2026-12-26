@@ -8,6 +8,7 @@ read. Buttons and cards glow a little on hover.
 from __future__ import annotations
 
 import os
+import re
 from typing import Optional
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt
@@ -144,6 +145,22 @@ QLabel#statePillIdle {
     padding: 4px 12px;
     font-size: 12px;
     font-weight: 600;
+}
+
+QLabel#miningBadge {
+    color: #53d98f;
+    background: rgba(74, 222, 128, 0.10);
+    border: 1px solid rgba(74, 222, 128, 0.30);
+    border-radius: 9px;
+    padding: 2px 9px;
+    font-size: 11.5px;
+    font-weight: 600;
+}
+
+QPushButton[class="copy"] {
+    padding: 4px 10px;
+    font-size: 12px;
+    border-radius: 8px;
 }
 
 QLabel#cardChip {
@@ -569,12 +586,32 @@ def build_palette() -> QPalette:
     return palette
 
 
-def apply_theme(app: QApplication) -> None:
-    """Apply the dark violet palette, font and stylesheet."""
+def apply_theme(app: QApplication, text_scale: float = 1.0) -> None:
+    """Apply the dark violet palette, font and stylesheet.
+
+    ``text_scale`` makes every font larger, for a small screen.
+    """
     app.setStyle("Fusion")
     app.setFont(QFont("Segoe UI", 10))
     app.setPalette(build_palette())
-    app.setStyleSheet(_stylesheet())
+    app.setStyleSheet(scaled_stylesheet(text_scale))
+
+
+def scaled_stylesheet(text_scale: float = 1.0) -> str:
+    """Return the stylesheet with every font size multiplied by a factor."""
+    styles = _stylesheet()
+    try:
+        scale = float(text_scale)
+    except (TypeError, ValueError):
+        scale = 1.0
+    if scale <= 0 or abs(scale - 1.0) < 1e-6:
+        return styles
+
+    def grow(match: "re.Match") -> str:
+        size = float(match.group(1)) * scale
+        return f"font-size: {size:.1f}px"
+
+    return re.sub(r"font-size:\s*([\d.]+)px", grow, styles)
 
 
 def add_shadow(widget: QWidget, blur: int = 26, offset_y: int = 6,

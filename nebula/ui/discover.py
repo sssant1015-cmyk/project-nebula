@@ -24,6 +24,18 @@ CLASS_FILTERS = [
     ("Unknown", "unknown"),
 ]
 
+# One short line per class filter, so the words are clear.
+CLASS_HELP = {
+    None: "All coins in the catalogue, whatever their state.",
+    "discovered": "A source listed this coin. No check has run yet.",
+    "potential_pow": "A source says the coin uses proof of work. "
+                     "Nebula has not proved it.",
+    "potentially_cpu_mineable": "The coin may run on a normal processor. "
+                                 "This is a score, not a promise.",
+    "requires_verification": "The facts need a check before you trust them.",
+    "unknown": "Nebula has too little information about this coin.",
+}
+
 HEADERS = ["Name", "Ticker", "Algorithm", "Consensus", "Classification",
            "Source", "Discovered"]
 
@@ -186,6 +198,11 @@ class DiscoverSection(QWidget):
         self.class_combo.setMinimumWidth(180)
         for label, value in CLASS_FILTERS:
             self.class_combo.addItem(label, value)
+            self.class_combo.setItemData(self.class_combo.count() - 1,
+                                         CLASS_HELP.get(value, ""),
+                                         Qt.ToolTipRole)
+        self.class_combo.setToolTip(
+            "Pick the state of the coin. A short note follows each state.")
         self.class_combo.currentIndexChanged.connect(self._apply_filters)
         combo_row.addWidget(self.class_combo, 1)
         combo_row.addStretch(1)
@@ -199,7 +216,13 @@ class DiscoverSection(QWidget):
         self.table_view.setSortingEnabled(True)
         self.table_view.setAlternatingRowColors(True)
         self.table_view.verticalHeader().setVisible(False)
-        self.table_view.clicked.connect(self._on_row_clicked)
+        # One click chooses a row. A double click or the Enter key opens it.
+        self.table_view.activated.connect(self._on_row_activated)
+
+        hint = QLabel("Double-click a row, or press Enter, to open Coin "
+                      "Explorer.")
+        hint.setProperty("class", "hint")
+        layout.addWidget(hint)
 
         self._model = CoinTableModel(self)
         self.table_view.setModel(self._model)
@@ -217,6 +240,11 @@ class DiscoverSection(QWidget):
         self.count_label = QLabel("0 coins")
         layout.addWidget(self.count_label)
 
+        self.empty_label = QLabel("")
+        self.empty_label.setProperty("class", "hint")
+        self.empty_label.setWordWrap(True)
+        layout.addWidget(self.empty_label)
+
     # ---------------------------------------------------------------- data
 
     def refresh(self) -> None:
@@ -224,7 +252,7 @@ class DiscoverSection(QWidget):
         if not self.database:
             return
         try:
-            self._coins = self.database.get_all_coins()
+            self._coins = self.database.get_catalogue_coins()
         except Exception as exc:  # noqa: BLE001
             logger.error("Error loading discover data: %s", exc)
             self._coins = []
@@ -286,10 +314,50 @@ class DiscoverSection(QWidget):
         self._model.set_coins(filtered)
         self.count_label.setText(
             f"{len(filtered):,} of {len(self._coins):,} coins")
+        self.empty_label.setText(self._empty_text(filtered))
         self.table_view.scrollToTop()
 
-    def _on_row_clicked(self, index) -> None:
-        """Emit the selected coin for the Coin Explorer."""
+    def _empty_text(self, filtered: List[Dict]) -> str:
+        """Return the next step when the table shows no row."""
+        if filtered:
+            return ""
+        if not self._coins:
+            return ("No coins yet. Open Settings, choose Scan Now, then "
+                    "choose Refresh here.")
+        return "No coin matches this search and these filters. Clear a filter."
+
+    def _on_row_activated(self, index) -> None:
+        """Emit the chosen coin. A double click or Enter opens it."""
         coin = self._model.coin_at(index.row())
         if coin is not None:
             self.coin_selected.emit(coin)
+
+    def focus_search(self) -> None:
+        """Put the cursor in the search box."""
+        self.search_input.setFocus()
+        self.search_input.selectAll()
+
+    def state(self) -> Dict:
+        """Return the search and filters, to restore at the next start."""
+        return {
+            "search": self.search_input.text(),
+            "algorithm": self.alg_combo.currentData() or "",
+            "consensus": self.consensus_combo.currentData() or "",
+            "classification": self.class_combo.currentData() or "",
+        }
+
+    def restore(self, state: Dict) -> None:
+        """Put back the search and filters of the last session."""
+        if not state:
+            return
+        self.search_input.setText(str(state.get("search") or ""))
+        for combo, key in ((self.alg_combo, "algorithm"),
+                           (self.consensus_combo, "consensus"),
+                           (self.class_combo, "classification")):
+            value = str(state.get(key) or "")
+            index = combo.findData(value if value else None)
+            if index >= 0:
+                combo.blockSignals(True)
+                combo.setCurrentIndex(index)
+                combo.blockSignals(False)
+        self._apply_filters()

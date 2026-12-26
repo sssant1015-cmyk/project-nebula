@@ -15,9 +15,17 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox,
 from ..config import CLASSIFICATION_LABELS, SCAN_INTERVALS
 from ..fees import DEFAULT_FEE_PERCENT, format_decimal
 from ..database import NebulaDatabase
+from .texts import scan_summary_text, source_failed_text
 from .theme import HudButton
 
 logger = logging.getLogger(__name__)
+
+# A larger text size helps on a small screen.
+TEXT_SIZES = [
+    ("Normal", 1.0),
+    ("Large", 1.15),
+    ("Largest", 1.3),
+]
 
 
 class SettingsSection(QWidget):
@@ -27,6 +35,7 @@ class SettingsSection(QWidget):
     cancel_requested = Signal()
     frequency_changed = Signal(str)
     fee_changed = Signal()
+    text_scale_changed = Signal(float)
 
     def __init__(self, database: Optional[NebulaDatabase] = None) -> None:
         super().__init__()
@@ -130,6 +139,19 @@ class SettingsSection(QWidget):
         freq_layout.addStretch(1)
         layout.addWidget(freq_group)
 
+        # Text size
+        size_group = QGroupBox("Text size")
+        size_layout = QHBoxLayout(size_group)
+        size_layout.addWidget(QLabel("Text size, for a small screen:"))
+        self.text_size_combo = QComboBox()
+        for label, value in TEXT_SIZES:
+            self.text_size_combo.addItem(label, value)
+        self.text_size_combo.currentIndexChanged.connect(
+            self._on_text_size_changed)
+        size_layout.addWidget(self.text_size_combo)
+        size_layout.addStretch(1)
+        layout.addWidget(size_group)
+
         # Scan history
         history_group = QGroupBox("Scan History")
         history_layout = QVBoxLayout(history_group)
@@ -149,7 +171,7 @@ class SettingsSection(QWidget):
         # Keep each panel at its natural height so the empty space stays at
         # the bottom of the tab.
         for group in (source_group, scan_group, fee_group, freq_group,
-                      history_group, db_group):
+                      size_group, history_group, db_group):
             group.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
 
     def _build_fee_group(self) -> QGroupBox:
@@ -212,6 +234,11 @@ class SettingsSection(QWidget):
                 self.freq_combo.blockSignals(False)
             db_path = getattr(self.database, "path", "nebula.db")
             self.path_label.setText(f"Database: {db_path}")
+            index = self.text_size_combo.findData(self._text_scale())
+            if index >= 0:
+                self.text_size_combo.blockSignals(True)
+                self.text_size_combo.setCurrentIndex(index)
+                self.text_size_combo.blockSignals(False)
         self._refresh_fee_panel()
         self.refresh_history()
 
@@ -358,6 +385,24 @@ class SettingsSection(QWidget):
         self.fee_message_label.setText(message)
         self.fee_changed.emit()
 
+    def _text_scale(self) -> float:
+        """Return the saved text size factor."""
+        if not self.database:
+            return 1.0
+        try:
+            return float(self.database.get_setting("text_scale", "1") or 1)
+        except (TypeError, ValueError):
+            return 1.0
+
+    def _on_text_size_changed(self) -> None:
+        """Save a new text size and apply it at once."""
+        key = self.text_size_combo.currentData()
+        if not key:
+            return
+        if self.database:
+            self.database.set_setting("text_scale", str(key))
+        self.text_scale_changed.emit(float(key))
+
     def _on_frequency_changed(self) -> None:
         key = self.freq_combo.currentData()
         if not key:
@@ -409,19 +454,11 @@ class SettingsSection(QWidget):
                     f"Merged records: {event.get('merged', 0):,}."
                 )
             else:
-                self.message_label.setText(
-                    f"{event.get('source')} failed: {event.get('error', '')}"
-                )
+                self.message_label.setText(source_failed_text(
+                    str(event.get("source") or ""),
+                    str(event.get("error") or "")))
         elif phase == "complete":
             self.progress_bar.setRange(0, 100)
             self.progress_bar.setValue(100)
             self.set_scanning(False)
-            if summary.get("cancelled"):
-                self.message_label.setText("Scan cancelled.")
-            else:
-                self.message_label.setText(
-                    "Scan complete. "
-                    f"New coins: {summary.get('coins_new', 0):,}. "
-                    f"Merged records: {summary.get('coins_merged', 0):,}. "
-                    f"Sources: {summary.get('successful_sources', 0)}."
-                )
+            self.message_label.setText(scan_summary_text(summary))
